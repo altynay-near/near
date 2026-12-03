@@ -11,10 +11,14 @@
 //    "staging" — тестовый проект Supabase (отдельные ключи);
 //    "prod"    — рабочий проект. В staging/prod приложение НИКОГДА
 //                не переключается на демо: при сбое показывает ошибку.
+//  file:// и локальные адреса автоматически используют demo.
 // =====================================================
 
+const isLocalDevelopment = window.location.protocol === "file:" ||
+  ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+
 window.NEAR_CONFIG = {
-  ENV: "prod",
+  ENV: isLocalDevelopment ? "demo" : "prod",
 
   SUPABASE_URL: "https://aswcegzkbzuqwfpxwuqw.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_Vk2tcpFCdU11x2kemOMB_A_eObypm3O",  // публичный ключ, его можно хранить в коде

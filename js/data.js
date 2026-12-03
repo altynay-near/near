@@ -13,11 +13,11 @@
     incident: { e: "🚨", n: "Происшествие", c: "#ff4d5e", ttl: 6 },
     event:    { e: "🎉", n: "Событие",      c: "#a63cff", ttl: 72 },
     deal:     { e: "🏷️", n: "Акция",        c: "#ffb020", ttl: 48 },
-    lost:     { e: "🔎", n: "Потеряно",     c: "#ff6a3d", ttl: 24 * 14 },
-    found:    { e: "🙌", n: "Найдено",      c: "#2bd47d", ttl: 24 * 14 },
-    meetup:   { e: "🤝", n: "Встреча",      c: "#A54EE7", ttl: 24 },
+    lost:     { e: "🔎", n: "Потеряно",     c: "#3da5ff", ttl: 24 * 14 },
+    found:    { e: "🙌", n: "Найдено",      c: "#3da5ff", ttl: 24 * 14 },
+    meetup:   { e: "🤝", n: "Встреча",      c: "#2bd47d", ttl: 24 },
     ad:       { e: "📢", n: "Объявление",   c: "#00b4a6", ttl: 24 * 7 },
-    talk:     { e: "💬", n: "Обсуждение",   c: "#ff2e88", ttl: 24 * 3 }
+    talk:     { e: "💬", n: "Обсуждение",   c: "#8e8ea8", ttl: 24 * 3 }
   };
 
   // v14.9: 9 категорий встреч, теги отзывов, матрица санкций пилота
@@ -59,6 +59,12 @@
   }
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "id-" + Date.now() + "-" + Math.random().toString(16).slice(2));
   const nowISO = () => new Date().toISOString();
+  function normalizePostText(value) {
+    const text = typeof value === "string" ? value : value && typeof value === "object"
+      ? [value.text, value.description, value.content].find((x) => typeof x === "string") || ""
+      : "";
+    return text.replace(/\[object Object\]/g, "").trim() || "Описание публикации недоступно";
+  }
 
   /* Сжатие фото перед загрузкой: до 1600 px по длинной стороне, JPEG 82% */
   // сжатие фото; withDims: вернуть еще ширину и высоту
@@ -413,7 +419,7 @@
       const u = me(), a = db.users.find((x) => x.id === p.user_id);
       const ev = db.events.find((e) => e.post_id === p.id);
       return {
-        id: p.id, user_id: p.user_id, category: p.category, text: p.text, lat: p.lat, lng: p.lng, status: p.status,
+        id: p.id, user_id: p.user_id, category: p.category, text: normalizePostText(p.text), lat: p.lat, lng: p.lng, status: p.status,
         created_at: p.created_at, updated_at: p.updated_at, is_sos: !!p.is_sos, exact: !!p.exact, expires_at: p.expires_at || null, resolved_at: p.resolved_at || null,
         author: a ? { id: a.id, name: a.name, nickname: a.nickname || null, avatar_url: a.avatar_url, verified: !!a.verified } : { id: p.user_id, name: "Пользователь", avatar_url: null },
         media: db.media.filter((m) => m.post_id === p.id && (m.state || "approved") === "approved" || (m.post_id === p.id && u && p.user_id === u.id))
@@ -816,6 +822,20 @@
         media.filter((m) => m.state === "processing").forEach(demoProcess);
         const p = shape(db.posts.find((x) => x.id === id)); if (p.status === "active") emit("post", p); return p;
       },
+      async addMedia(postId, files = [], edits, onProgress = () => {}) {
+        const u = need(), p = db.posts.find((x) => x.id === postId);
+        if (!p || p.user_id !== u.id) throw new Error("Можно менять только свои публикации");
+        const have = db.media.filter((m) => m.post_id === postId).length;
+        if (have + files.length > 5) throw new Error("Не больше 5 вложений в публикации");
+        for (let i = 0; i < files.length; i++) {
+          const kind = validateFile(files[i]);
+          if (kind === "video") { const meta = await probeVideo(files[i]).catch(() => ({})); const m = { id: uid(), post_id: postId, url: URL.createObjectURL(files[i]), type: "video", state: "processing", w: meta.w || null, h: meta.h || null, duration: meta.duration || null, edit: (edits && edits[i]) || {} }; db.media.push(m); demoProcess(m); continue; }
+          onProgress(`Сжимаем фото ${i + 1} из ${files.length}...`, i / files.length);
+          const full = await compressImage(files[i], 1080, 0.72, true);
+          db.media.push({ id: uid(), post_id: postId, url: await blobToDataURL(full.blob), thumb: await blobToDataURL(await compressImage(files[i], 360, 0.7)), w: full.w, h: full.h, type: "image" });
+        }
+        save(); return shape(p);
+      },
       async updatePost(id, { text, category, status, event }) {
         const u = need(), p = db.posts.find((x) => x.id === id);
         if (!p || p.user_id !== u.id) throw new Error("Можно менять только свои публикации");
@@ -1145,9 +1165,11 @@
 
     async function loadProfile() {
       if (!session) { profile = null; return null; }
+      const currentSession = session;
       let { data, error } = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
       if (error) console.warn(error);
       if (!data && !error) { await sb.rpc("ensure_profile"); ({ data } = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle()); }
+      if (session !== currentSession) return profile;
       profile = { id: session.user.id, email: session.user.email, nickname: (data && data.nickname) || null, meetings_pilot: !!(data && (data.meetings_pilot || data.is_admin)), name: (data && data.name) || session.user.email.split("@")[0], avatar_url: data && data.avatar_url, district: (data && data.district) || "",
         instagram: data && data.instagram, is_admin: !!(data && data.is_admin), is_mod: !!(data && (data.is_admin || data.is_moderator)), banned: !!(data && data.banned),
         gender: (data && data.gender) || null, verified: !!(data && data.verified) || !!session.user.email_confirmed_at, last_seen_at: data && data.last_seen_at,
@@ -1184,7 +1206,7 @@
       return rows.map((r) => {
         const ev = one(r.events);
         return {
-          id: r.id, user_id: r.user_id, category: r.category, text: r.text, lat: r.lat, lng: r.lng, status: r.status,
+          id: r.id, user_id: r.user_id, category: r.category, text: normalizePostText(r.text), lat: r.lat, lng: r.lng, status: r.status,
           created_at: r.created_at, updated_at: r.updated_at, is_sos: !!r.is_sos, exact: !!r.exact, expires_at: r.expires_at || null, resolved_at: r.resolved_at || null,
           author: one(r.author) || { id: r.user_id, name: "Пользователь", avatar_url: null },
           media: (r.post_media || []).sort((a, b) => (a.position || 0) - (b.position || 0)).map((m) => ({ id: m.id, state: m.state || "approved", error: m.error || null, edit: m.edit || null, url: m.url, type: m.type, mod_status: m.mod_status || "ok", thumb: m.thumb_url || null, poster: m.poster_url || null, w: m.w || null, h: m.h || null, duration: m.duration || null })),
@@ -1250,10 +1272,10 @@
         const { data } = await sb.auth.getSession();
         session = data.session;
         await loadProfile();
-        sb.auth.onAuthStateChange(async (event, s) => {
+        sb.auth.onAuthStateChange((event, s) => {
           session = s;
           if (event === "PASSWORD_RECOVERY") { authCbs.forEach((f) => f(profile, "recovery")); return; }
-          if (["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED"].includes(event)) { await loadProfile(); authCbs.forEach((f) => f(profile, event)); }
+          if (["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED"].includes(event)) setTimeout(async () => { if (session !== s) return; try { await loadProfile(); if (session === s) authCbs.forEach((f) => f(profile, event)); } catch (e) { console.warn(e); } }, 0);
         });
         return profile;
       },
@@ -1297,6 +1319,7 @@
           options: { data: { nickname: chk.nickname, accepted_rules: true, district: district || null }, emailRedirectTo: redirect(), captchaToken } });
         if (error) { if (/Database error/i.test(error.message)) throw new Error("Никнейм уже занят или недопустим. Выберите другой"); fail(error); }
         // существующая почта: Supabase не создает второй аккаунт; ответ одинаковый, наличие email не раскрывается
+        if (data.session) { session = data.session; await loadProfile(); }
         return { needsConfirm: !data.session };
       },
       // вход по никнейму или почте через функцию shield-login (лимиты, CAPTCHA, одинаковая ошибка)
@@ -1567,6 +1590,36 @@
         const { error: pe } = await sb.from("posts").update({ status: "active" }).eq("id", post.id);
         if (pe) fail(pe);
         return this.getPost(post.id);
+      },
+      // v15: добавить фото или видео к уже опубликованной своей публикации (до 5 вложений всего)
+      async addMedia(postId, files = [], edits, onProgress = () => {}) {
+        const u = need();
+        const { data: have, error: he } = await sb.from("post_media").select("position").eq("post_id", postId);
+        if (he) fail(he);
+        const used = (have || []).map((m) => m.position), free = 5 - used.length;
+        if (files.length > free) throw new Error(free > 0 ? `Можно добавить еще ${free} ${free === 1 ? "файл" : "файла"}` : "В публикации уже 5 вложений");
+        files.forEach(validateFile);
+        let pos = used.length ? Math.max(...used) + 1 : 0;
+        for (let i = 0; i < files.length; i++, pos++) {
+          const f0 = files[i], isImg = validateFile(f0) === "image", lbl = `${isImg ? "фото" : "видео"} ${i + 1} из ${files.length}`;
+          const ext = isImg ? "jpg" : ((f0.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4");
+          const key = `${u.id}/${postId}/${pos}-${postId.slice(0, 8)}.${ext}`;
+          const row = { post_id: postId, user_id: u.id, type: isImg ? "image" : "video", position: pos, path: key, url: "private:" + key, edit: (edits && edits[i]) || {} };
+          const pr = (frac) => onProgress(`Загрузка ${lbl}: ${Math.round(frac * 100)}%`, (i + frac) / files.length);
+          if (isImg) {
+            onProgress(`Сжимаем ${lbl}...`, i / files.length);
+            const full = await compressImage(f0, 1600, 0.82, true);
+            await uploadBlob(key, full.blob, "image/jpeg", pr, "post-staging");
+            row.w = full.w; row.h = full.h; row.size_bytes = full.blob.size;
+          } else {
+            const meta = await probeVideo(f0).catch(() => ({}));
+            await uploadBlob(key, f0, f0.type || "video/mp4", pr, "post-staging");
+            row.w = meta.w || null; row.h = meta.h || null; row.duration = meta.duration ? Math.round(meta.duration * 10) / 10 : null; row.size_bytes = f0.size;
+          }
+          const { error: me } = await sb.from("post_media").insert(row);
+          if (me) fail(me);
+        }
+        return this.getPost(postId);
       },
       // отмена черновика: строка и уже загруженные файлы удаляются
       async abandonDraft(clientKey) {

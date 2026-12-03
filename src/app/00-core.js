@@ -1,4 +1,4 @@
-  const CFG = window.NEAR_CONFIG || {};
+const CFG = window.NEAR_CONFIG || {};
   const APP_VERSION = "14.9";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
@@ -79,7 +79,7 @@
   window.addEventListener("error", (e) => Obs.error("js", e.error || { message: e.message }));
   window.addEventListener("unhandledrejection", (e) => Obs.error("promise", e.reason || {}));
 
-  /* ---------- SEC-06: локальный кэш привязан к аккаунту и стирается при выходе ---------- */
+  /* ---------- SEC-06: локальный кэш разделен по среде и аккаунту ---------- */
   const Cache = {
     // uid — чей кэш стереть (по умолчанию все ленты и черновики)
     wipe(uid) {
@@ -113,7 +113,11 @@
   const cache = new Map();
   const remember = (list) => { list.forEach((p) => cache.set(p.id, p)); return list; };
   const D = (p) => N.dist(pos, p);
-  const CHIPS = [["all", "🔥 Все"], ["incident", "🚨 Происшествия"], ["event", "🎉 События"], ["deal", "🏷️ Акции"], ["lostfound", "🔎 Потери и находки"], ["meetup", "⚽ Встречи"], ["ad", "📢 Объявления"], ["talk", "💬 Обсуждения"]];
+  // v15: во встрече организатор входит в общее число участников. Сервер хранит лимит без организатора
+  // (проверка мест при вступлении), поэтому для показа добавляем 1
+  const meetCount = (e) => (e ? e.members || 0 : 0) + 1;
+  const meetTotal = (e) => (e && e.capacity ? e.capacity + 1 : null);
+  const CHIPS = [["all", "Все"], ["incident", "Важное"], ["event", "События"], ["deal", "Акции"], ["lostfound", "Потери"], ["meetup", "Встречи"], ["ad", "Объявления"], ["talk", "Обсуждения"]];
   const catFilter = (c) => (c === "all" ? null : c === "lostfound" ? ["lost", "found"] : c);
   const DISTRICTS = [
     ["Алмалинский", 43.2530, 76.9100], ["Бостандыкский", 43.2150, 76.9050], ["Медеуский", 43.2400, 76.9700], ["Ауэзовский", 43.2300, 76.8400],
@@ -122,19 +126,22 @@
 
   /* ---------- navigation ---------- */
   let hist = [];
-  const TABS = ["v-feed", "v-map", "v-disc", "v-create", "v-chats", "v-prof"];
+  const TABS = ["v-feed", "v-map", "v-create", "v-chats", "v-prof"];
   const cur = () => { const v = document.querySelector(".view.on:not(#v-auth)"); return v ? v.id : "v-feed"; };
   function go(id, push = true) {
     const c = cur();
-    if (c === id) return;
+    // v15: повторное нажатие на "Лента" — наверх и обновить
+    if (c === id) { if (id === "v-feed" && typeof refreshNew === "function") { $(id).scrollTop = 0; refreshNew(); } return; }
     if (push) hist.push(c);
     qa(".view").forEach((v) => { if (v.id !== "v-auth") v.classList.remove("on", "nav-fwd", "nav-back", "nav-tab"); });
     // анимация перехода: вперед — справа, назад — слева, вкладки — плавно
     const anim = push ? "nav-fwd" : TABS.includes(id) && TABS.includes(c) ? (TABS.indexOf(id) > TABS.indexOf(c) ? "nav-tab r" : "nav-tab l") : "nav-back";
     $(id).classList.remove("r", "l"); $(id).classList.add("on", ...anim.split(" "));
     $(id).scrollTop = 0;
-    document.body.classList.toggle("picking", id === "sv-pick"); document.body.classList.toggle("in-conv", id === "sv-conv");
-    if (id !== "sv-conv") { convId = null; Conv.unsub(); stopRec(true); }
+    document.body.classList.toggle("picking", id === "sv-pick"); document.body.classList.toggle("creating", id === "v-create"); document.body.classList.toggle("in-post", id === "sv-post"); document.body.classList.toggle("in-conv", id === "sv-conv");
+    // чат открыт на экране переписки или во вкладке "Общий чат" — иначе отписываемся
+    if (id !== "sv-conv" && !(id === "v-chats" && chTab === "general")) { convId = null; Conv.unsub(); stopRec(true); }
+    document.body.classList.toggle("in-chats", id === "v-chats");
     const tab = TABS.includes(id) ? id : null;
     if (tab) qa(".tb,.tb-plus").forEach((x) => x.classList.toggle("on", x.dataset.v === tab));
     onEnter(id);
@@ -212,17 +219,9 @@
   const onbLang = () => (I18N.lang === "kz" ? "kz" : "ru");
   // без анимации: системная настройка "уменьшить движение" или режим экономии трафика
   const onbStatic = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches || !!(navigator.connection && navigator.connection.saveData); } catch (e) { return false; } };
-  // при первом запуске — небольшая карточка в ленте; видео грузится только по нажатию
+  // v15: карточку "Как работает NEAR" в ленту больше не вставляем — видео открывается из "Настройки → Как работает NEAR"
   function maybeOnboard(force) {
-    if (force) return playOnboarding();
-    if (onbDone() || $("onbCard")) return;
-    const L = onbLang(), c = document.createElement("div"); c.className = "onb-card"; c.id = "onbCard";
-    c.innerHTML = `<button type="button" class="onb-th" id="onbPlay" aria-label="Смотреть 12 секунд"><img src="media/onb-${L}-2.jpg" alt="" loading="lazy" decoding="async"><span>▶</span></button>
-      <div class="onb-tx"><b>Как работает NEAR</b><span>Что происходит рядом — за 12 секунд</span><button type="button" class="btn btn-main" id="onbPlay2">Смотреть 12 секунд</button></div>
-      <button type="button" class="x" id="onbClose" aria-label="Закрыть">✕</button>`;
-    $("posts").before(c);
-    $("onbPlay").onclick = $("onbPlay2").onclick = () => playOnboarding();
-    $("onbClose").onclick = () => { onbMark(); Obs.track("onboarding_skip", { source: "card" }); c.remove(); };
+    if (force) playOnboarding();
   }
   function playOnboarding() {
     if ($("onb")) return;
@@ -380,7 +379,7 @@
     const r = (k, ico, t, sub) => `<div class="srow"><span class="si">${ico}</span><span class="st2"><b>${t}</b>${sub ? `<small>${sub}</small>` : ""}</span>${tg(k, p[k])}</div>`;
     return `<div class="sgrp" id="pushGrp"><div class="sg-t">Push-уведомления на телефон</div>${state}
       ${Push.supported ? `<div class="srow"><span class="si">🔔</span><span class="st2"><b>Присылать уведомления</b><small>${on ? "включены на этом устройстве" : "даже когда NEAR закрыт"}</small></span><span class="tg${on ? " on" : ""}" id="pushMain"></span></div>` : ""}
-      ${on ? r("msg", "✉️", "Личные сообщения") + r("comment", "💬", "Комментарии и ответы") + r("like", "❤️", "Лайки") + r("friend", "🤝", "Заявки в друзья")
+      ${on ? r("msg", "✉️", "Сообщения в чатах") + r("comment", "💬", "Комментарии и ответы") + r("like", "❤️", "Лайки")
         + r("near", "🚨", "Происшествия и SOS рядом", "по вашему местоположению")
         + (p.near ? `<div class="srow"><span class="si"></span><span class="st2"><b>Радиус</b></span><span class="rad-ch">${[1, 3, 5, 10].map((k) => `<button data-prad="${k}" class="${+p.radius === k ? "on" : ""}">${k} км</button>`).join("")}</span></div>` : "")
         + r("quiet", "🌙", "Тихие часы 23:00–08:00", "по времени Алматы, без уведомлений ночью")

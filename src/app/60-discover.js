@@ -1,4 +1,4 @@
-  /* =====================================================
+/* =====================================================
      DISCOVER (реальные данные)
      ===================================================== */
   let wide = null, wideAt = 0;
@@ -151,7 +151,8 @@
   async function renderNotifs() {
     $("nfList").innerHTML = '<div class="spin"></div>';
     try {
-      const list = await api.notifications();
+      // v15: заявки в друзья не показываем — друзей в NEAR нет
+      const list = (await api.notifications()).filter((n) => !String(n.type || "").startsWith("friend"));
       const unread = list.filter((n) => !n.read).length;
       $("nfSub").textContent = unread ? unread + " новых" : "все прочитано";
       const ic = { like: "♥", likes: "♥", comment: "💬", comments: "💬", join: "🎉", event_members: "🎉", friend_request: "👋", friend_accept: "🤝", post_hidden: "🛡", sos_closed: "✅", appeal: "⚖️", reply: "↩️" };

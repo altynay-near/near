@@ -1,4 +1,4 @@
-  /* =====================================================
+/* =====================================================
      MAP (MapLibre GL + OpenFreeMap: векторная карта, без ключей)
      ===================================================== */
   const ML_VER = "5.24.1", OFM = "https://tiles.openfreemap.org/styles/";
@@ -40,7 +40,7 @@
       else if (id === "water") p["fill-color"] = C.water;
       else if (id === "waterway") p["line-color"] = C.waterLine;
       else if (id === "landuse_residential") { p["fill-color"] = C.res; p["fill-opacity"] = 1; }
-      else if (id === "landcover_wood" || id === "landuse_park") { p["fill-color"] = C.park; p["fill-opacity"] = 0.95; }
+      else if (id === "landcover_wood" || id === "landuse_park") { delete p["fill-pattern"]; p["fill-color"] = C.park; p["fill-opacity"] = 0.95; }
       else if (id === "building") { p["fill-color"] = C.bld; p["fill-outline-color"] = C.bldLine; }
       else if (id.startsWith("aeroway")) { if (l.type === "fill") p["fill-color"] = C.bld; else p["line-color"] = C.minor; }
       else if (id.includes("casing")) p["line-color"] = C.casing;
@@ -89,7 +89,9 @@
       map.addLayer({ id: "acc-fill", type: "fill", source: "acc", paint: { "fill-color": "#3da5ff", "fill-opacity": 0.12 } });
       map.addLayer({ id: "acc-line", type: "line", source: "acc", paint: { "line-color": "#3da5ff", "line-width": 1, "line-opacity": 0.5 } });
     }
-    if (!map.getSource("posts")) map.addSource("posts", { type: "geojson", data: empty, cluster: true, clusterRadius: 46, clusterMaxZoom: 16 });
+    // v15: в кластере считаем публикации по категориям — цвет кластера по самой частой
+    const CLP = {}; Object.keys(CATS).forEach((k) => (CLP["n_" + k] = ["+", ["case", ["==", ["get", "cat"], k], 1, 0]]));
+    if (!map.getSource("posts")) map.addSource("posts", { type: "geojson", data: empty, cluster: true, clusterRadius: 46, clusterMaxZoom: 16, clusterProperties: CLP });
     // невидимый слой: без него MapLibre не строит кластеры для HTML-меток
     if (!map.getLayer("posts-hit")) map.addLayer({ id: "posts-hit", type: "circle", source: "posts", paint: { "circle-radius": 1, "circle-opacity": 0 } });
     drawMe(); setPostsData();
@@ -141,9 +143,10 @@
     return { k: "bad", t: "⚠️ Местоположение не определено — показан центр Алматы" };
   }
   function geoBanner() {
-    const g = geoText(), el = $("mapGeo");
-    if (el) { el.className = "map-geo " + g.k; el.innerHTML = `<span>${g.t}</span>${pos.src === "gps" ? "" : '<button type="button" id="geoFix">Определить</button>'}`; }
+    const g = geoText(), el = $("mapGeo"); // v15: плашка скрыта, данные нужны для подсказки в шапке
+    if (el) { el.className = "map-geo hidden " + g.k; el.innerHTML = `<span>${g.t}</span>${pos.src === "gps" ? "" : '<button type="button" id="geoFix">Определить</button>'}`; }
     const pill = $("locBtn"); if (pill) { pill.dataset.src = pos.src; pill.title = g.t.replace(/^\S+\s/, ""); }
+    const sub = $("locSub"); if (sub) sub.textContent = "в радиусе " + fmtDist(R) + "";
     // постоянная подпись: район/GPS, радиус и точность; без GPS — кнопка "Рядом со мной" (разрешение спрашиваем только по нажатию)
     const fl = $("feedLoc");
     if (fl) {
@@ -164,7 +167,7 @@
     map.getSource("posts").setData({ type: "FeatureCollection", features: mapPosts.map((p) => {
       const c = CATS[p.category] || CATS.talk;
       return { type: "Feature", geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-        properties: { id: p.id, color: c.c, emoji: c.e, sos: p.is_sos ? 1 : 0, fresh: Date.now() - new Date(p.created_at) < 3600e3 ? 1 : 0, ended: postEnded(p) ? 1 : 0 } };
+        properties: { id: p.id, cat: p.category, color: c.c, sos: p.is_sos ? 1 : 0, fresh: Date.now() - new Date(p.created_at) < 3600e3 ? 1 : 0, old: isOld(p) ? 1 : 0, ended: postEnded(p) ? 1 : 0, label: pinLabel(p) } };
     }) });
   }
   function syncMarkers() {
@@ -177,11 +180,12 @@
         const el = document.createElement("button"); el.type = "button";
         if (cl) {
           el.className = "ml-cl"; el.style.setProperty("--s", Math.round(36 + Math.min(24, Math.log2(pr.point_count) * 5)) + "px"); el.textContent = pr.point_count_abbreviated;
+          const top = Object.keys(CATS).reduce((b, k) => ((pr["n_" + k] || 0) > (pr["n_" + b] || 0) ? k : b), "talk"); el.style.setProperty("--c", (CATS[top] || CATS.talk).c);
           el.onclick = (ev) => { ev.stopPropagation(); map.getSource("posts").getClusterExpansionZoom(pr.cluster_id).then((z) => map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(z + 0.3, 18) })).catch(() => {}); };
         } else {
           // завершенное событие — другая форма (квадрат) и подпись, а не только цвет
-          el.className = "ml-pin" + (pr.ended ? " ended" : pr.sos ? " sos" : pr.fresh ? " fresh" : ""); el.style.setProperty("--c", pr.color);
-          el.innerHTML = `<span>${pr.emoji}</span>${pr.ended ? "<em>завершено</em>" : ""}`; el.setAttribute("aria-label", pr.ended ? "Завершенное событие" : pr.sos ? "SOS" : "Публикация");
+          el.className = "ml-pin" + (pr.ended ? " ended" : pr.sos ? " sos" : pr.fresh ? " fresh" : pr.old ? " old" : ""); el.style.setProperty("--c", pr.sos ? "#ff3b5c" : pr.color);
+          el.innerHTML = `<span>${CAT_IC[pr.sos ? "sos" : pr.cat] || CAT_IC.talk}</span>${pr.ended ? "<em>завершено</em>" : pr.label ? `<em class="t">${esc(pr.label)}</em>` : ""}`; el.setAttribute("aria-label", pr.ended ? "Завершенное событие" : pr.sos ? "SOS" : "Публикация");
           el.onclick = (ev) => { ev.stopPropagation(); const p = cache.get(pr.id); if (p) selectPost(p); };
         }
         mk = new maplibregl.Marker({ element: el, anchor: cl ? "center" : "bottom" }).setLngLat(f.geometry.coordinates).addTo(map);
@@ -194,9 +198,53 @@
   // запрос только при выходе за загруженную область (с запасом 35%) или через 90 сек
   // MAP-01: кто и за какой период (идея "Все / Друзья / Горячее" и "Сегодня / Неделя"); сохраняется для аккаунта
   const MF = { who: "all", period: null };
-  const postEnded = (p) => !!(p.event && new Date(p.event.starts_at).getTime() + 3 * 3600e3 < Date.now());
+  // событие закончилось: по времени окончания, если указано, иначе через 3 часа после начала
+  const postEnded = (p) => !!(p.event && (p.event.ends_at ? new Date(p.event.ends_at).getTime() : new Date(p.event.starts_at).getTime() + 3 * 3600e3) < Date.now());
+  // v15: свежесть. Публикация живет столько, сколько актуальна ее категория (CATS.ttl, часы);
+  // события и встречи — до окончания. Старше суток — полупрозрачная метка
+  const ageH = (p) => (Date.now() - new Date(p.created_at)) / 3600e3;
+  function isAlive(p) {
+    // срок из текста ("актуально до 02:30", "действует до 10 декабря") — после него публикация уходит с карты
+    if (!p.event && typeof pcParse === "function") { const t = pcParse(p); if (t.untilDate && t.untilDate < Date.now()) return false; }
+    if (p.is_sos) return !p.expires_at || new Date(p.expires_at) > Date.now();
+    if (p.event) return !postEnded(p);
+    if (p.expires_at && new Date(p.expires_at) < Date.now()) return false;
+    const c = CATS[p.category]; return !c || !c.ttl || ageH(p) < c.ttl;
+  }
+  const isOld = (p) => !p.event && !p.is_sos && ageH(p) > 24;
+  // подпись под меткой: время события сегодня или "завтра"
+  function pinLabel(p) {
+    if (!p.event || postEnded(p)) return "";
+    const d = new Date(p.event.starts_at), n = new Date(), dd = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / 86400e3);
+    if (d < n) return "идет сейчас";
+    return dd === 0 ? d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : dd === 1 ? "завтра" : "";
+  }
+  /* шторка "Рядом сейчас": публикации в видимой области, сначала свежие */
+  let msOpen = false;
+  function sheetRow(p) {
+    const c = CATS[p.category] || CATS.talk, first = String(p.text).split("\n")[0], lab = pinLabel(p);
+    return `<button class="ms-row${isOld(p) ? " old" : ""}" data-post="${p.id}"><span class="ms-ic" style="--c:${p.is_sos ? "#ff3b5c" : c.c}">${CAT_IC[p.is_sos ? "sos" : p.category] || CAT_IC.talk}</span>
+      <span class="ms-tx"><b translate="no">${esc(first)}</b><span>${p.is_sos ? "SOS" : c.n} · ${lab ? lab + " · " : ""}${timeAgo(p.created_at)} · ${fmtDist(D(p))}</span></span>${ageH(p) < 1 && !p.event ? '<i class="ms-new">новое</i>' : ""}</button>`;
+  }
+  function renderSheet() {
+    if (!mapReady) return;
+    const list = inView().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))), n = list.length;
+    $("msCnt").textContent = n ? "· " + n : "";
+    const fresh = list.filter((p) => ageH(p) < 1).length;
+    $("msSub").textContent = !n ? "здесь пока тихо" : fresh ? `${fresh} за последний час` : "";
+    $("msList").innerHTML = n ? list.map(sheetRow).join("") : '<div class="ms-empty">В этой части города сейчас ничего не происходит. Отдалите карту или опубликуйте первым.</div>';
+  }
+  function setSheet(open) { msOpen = open; $("mapSheet").classList.toggle("open", open); $("msHead").setAttribute("aria-expanded", open); $("v-map").classList.toggle("sheet-open", open); if (open) $("msList").scrollTop = 0; }
+  $("msHead").onclick = () => setSheet(!msOpen);
+  $("msList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; const p = cache.get(b.dataset.post); setSheet(false); if (p && mapReady) focusPost(p); };
+  // свайп по шторке: вверх — открыть, вниз — закрыть
+  (() => { let y0 = null; const h = $("mapSheet");
+    h.addEventListener("touchstart", (e) => { if (e.target.closest(".ms-list") && msOpen && $("msList").scrollTop > 0) return; y0 = e.touches[0].clientY; }, { passive: true });
+    h.addEventListener("touchend", (e) => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy < -40) setSheet(true); else if (dy > 40) setSheet(false); });
+  })();
   const isHot = (p) => p.is_sos || (p.category === "incident" && Date.now() - new Date(p.created_at) < 3 * 3600e3) || (p.likes || 0) + (p.comments || 0) * 2 >= 4;
-  function loadMapFilters() { const m = prefs.map || {}; MF.who = ["all", "friends", "hot"].includes(m.who) ? m.who : "all"; MF.period = ["today", "week"].includes(m.period) ? m.period : null; renderMapFlt(); }
+  // v15: фильтры "Все / Друзья / Горячее / период" убраны — на карте все публикации; радиус меняется в шапке
+  function loadMapFilters() { MF.who = "all"; MF.period = null; renderMapFlt(); }
   function renderMapFlt() {
     $("mapFlt").innerHTML = [["all", "Все"], ["friends", "Друзья"], ["hot", "🔥 Горячее"]].map(([k, t]) => `<button data-who="${k}" class="${MF.who === k ? "on" : ""}">${t}</button>`).join("")
       + '<span class="sep"></span>' + [[null, "Все время"], ["today", "Сегодня"], ["week", "Неделя"]].map(([k, t]) => `<button data-per="${k || ""}" class="${MF.period === k ? "on" : ""}">${t}</button>`).join("");
@@ -234,7 +282,7 @@
       const list = remember(await api.listPosts(args));
       if (seq !== reqSeq) return;
       loadedArea = { b, cat: mapCat, at: Date.now(), mode: mapMode, r: R, lat: pos.lat };
-      mapPosts = list.filter((p) => p.status !== "closed" && (MF.who !== "hot" || isHot(p)));
+      mapPosts = list.filter((p) => p.status !== "closed" && isAlive(p));
       setPostsData(); updateCount();
       if (!$("mapList").classList.contains("hidden")) renderMapList();
     } catch (e) { if (seq === reqSeq && e.name !== "AbortError" && !/abort/i.test(e.message)) $("mapCount").textContent = "Не удалось загрузить: " + e.message; }
@@ -247,28 +295,178 @@
     if (mapReady) { if (mapMode === "radius") fitRadius(); loadMapPosts(true); }
   };
   function updateCount() {
-    const n = inView().length, where = mapMode === "radius" ? `в радиусе ${fmtDist(R)}` : "на экране";
+    renderSheet();
+    const n = inView().length, where = mapMode === "radius" ? `в радиусе ${fmtDist(R)}` : "на карте";
     $("mapCount").textContent = n ? `${n} ${plural(n, "публикация", "публикации", "публикаций")} ${where}` : `${where[0].toUpperCase() + where.slice(1)} пока пусто — опубликуйте первым`;
   }
 
+  /* =====================================================
+     v15: карточка публикации на карте — один компонент для всех категорий.
+     Фото справа 96×96 только если оно есть; без фото текст на всю ширину.
+     ===================================================== */
+  const PC_IC = { x: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>', clock: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', heart: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></svg>', cmt: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>', share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>', eye: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>', cal: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>', pin: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', users: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>', ticket: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13 6v2M13 16v2M13 11v2"/></svg>', money: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>', route: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8z"/></svg>', save: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>', saveOn: '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>', tag: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/></svg>', edit: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', photo: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>' };
+  const pcRevealed = new Set(); // фото, которые пользователь согласился посмотреть
+  const RU_M = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  // "до 02:30" / "до 10 декабря" / "до конца дня" → дата окончания, считая от времени публикации
+  function untilAt(p, s) {
+    const c = new Date(p.created_at); let m = s.match(/до\s+(\d{1,2}):(\d{2})/);
+    if (m) { const d = new Date(c); d.setHours(+m[1], +m[2], 0, 0); if (d < c) d.setDate(d.getDate() + 1); return d; }
+    m = s.match(/до\s+(\d{1,2})\s+([а-яё]+)/i);
+    if (m) { const mi = RU_M.indexOf(m[2].toLowerCase()); if (mi < 0) return null; const d = new Date(c.getFullYear(), mi, +m[1], 23, 59); if (d < c) d.setFullYear(d.getFullYear() + 1); return d; }
+    if (/до конца дня/i.test(s)) { const d = new Date(c); d.setHours(23, 59, 0, 0); return d; }
+    return null;
+  }
+  const PC_KEYS = ["скидка", "цена", "стоимость", "когда", "где", "место", "приметы", "вознаграждение"];
+  // разбор текста публикации (так его собирает форма): заголовок, поля "Ключ: значение", срок и описание
+  function pcParse(p) {
+    const lines = String(p.text || "").split("\n").map((x) => x.trim()).filter(Boolean), kv = {}, desc = [];
+    let until = "", untilDate = null, title = "";
+    lines.forEach((line, i) => {
+      const free = line.split(" · ").filter((part) => {
+        const u = part.match(/^(актуально|действует)\s+(до\s+.+)$/i);
+        if (u) { until = u[1][0].toUpperCase() + u[1].slice(1).toLowerCase() + " " + u[2]; untilDate = untilAt(p, u[2]); return false; }
+        const k = part.match(/^([А-ЯЁа-яё]+):\s*(.+)$/);
+        if (k && PC_KEYS.includes(k[1].toLowerCase())) { kv[k[1].toLowerCase()] = k[2]; return false; }
+        return true;
+      }).join(" · ");
+      if (!free) return;
+      if (i === 0) title = free; else desc.push(free);
+    });
+    return { title: title || (CATS[p.category] || CATS.talk).n, desc: desc.join(" "), until, untilDate, kv };
+  }
+  const pcPhotos = (p) => (p.media || []).filter((m) => m.type === "image" && (!m.state || m.state === "approved" || (user && user.id === p.user_id)));
+  // состояние публикации: идет / завершена (и почему)
+  function pcState(p, t) {
+    const closed = p.status === "closed", ended = (p.event && postEnded(p)) || (t.untilDate && t.untilDate < Date.now());
+    return { closed, ended, done: closed || ended };
+  }
+  // подписи кнопок и статусов по категориям (таблица 27.3)
+  const PC_CFG = {
+    incident: { go: "Подробнее", done: (s) => (s.closed ? "Устранено" : "Истекло"), close: "Отметить устраненным" },
+    meetup: { go: "Присоединиться", done: () => "Встреча завершена" },
+    event: { go: "Подробнее", done: () => "Событие прошло" },
+    deal: { go: "Посмотреть акцию", done: () => "Акция завершена", close: "Завершить акцию" },
+    lost: { go: "Есть информация", done: () => "Предмет найден", close: "Предмет найден", st: ["В поиске", "Найдено"] },
+    found: { go: "Откликнуться", done: () => "Возвращено", close: "Вернули владельцу", st: ["Ищем владельца", "Возвращено"] },
+    ad: { go: "Подробнее", done: () => "Неактуально", close: "Завершить", st: ["Актуально", "Завершено"] },
+    talk: { go: "Обсудить", done: () => "Обсуждение закрыто", close: "Закрыть обсуждение" }
+  };
+  const pcLine = (ic, html, cls = "") => `<span class="pc-line ${cls}">${PC_IC[ic]}<span>${html}</span></span>`;
+  const rub = (n) => Number(n).toLocaleString("ru-RU") + " ₸";
+  function pcInfo(p, t, st, col) {
+    const k = p.category, e = p.event, kv = t.kv, dn = nearestDistrict(p), L = [];
+    if (k === "incident") { if (kv["когда"]) L.push(pcLine("clock", "Произошло " + esc(kv["когда"]))); if (t.until) L.push(pcLine("clock", esc(t.until), "acc")); }
+    if (k === "meetup" && e) {
+      L.push(pcLine("cal", `${whenTx(e.starts_at)}${kv["место"] ? " · " + esc(kv["место"]) : dn ? " · " + esc(dn) + " район" : ""}`, "acc"));
+      if (kv["стоимость"] && !/бесплатно/i.test(kv["стоимость"])) L.push(pcLine("money", "Стоимость: " + esc(kv["стоимость"])));
+      const free = e.capacity ? Math.max(0, e.capacity - e.members) : null, tot = meetTotal(e), cnt = meetCount(e), pct = tot ? Math.min(100, Math.round((cnt / tot) * 100)) : 0;
+      L.push(`<div class="pc-box"><div class="pc-box-h">${PC_IC.users}<b>${tot ? `${cnt} из ${tot} ${plural(tot, "участника", "участников", "участников")}` : `${cnt} ${plural(cnt, "участник", "участника", "участников")}`}</b>${free != null ? `<span class="${free ? "" : "full"}">${free ? free + " " + plural(free, "место", "места", "мест") : "мест нет"}</span>` : ""}</div>${tot ? `<i class="pc-bar"><s style="width:${pct}%"></s></i>` : ""}</div>`);
+    }
+    if (k === "event" && e) {
+      const end = e.ends_at ? "–" + new Date(e.ends_at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : "";
+      L.push(pcLine("cal", whenTx(e.starts_at) + end, "acc"));
+      if (kv["место"] || dn) L.push(pcLine("pin", (kv["место"] ? esc(kv["место"]) : esc(dn) + " район") + " · " + fmtDist(D(p))));
+      const pr = kv["стоимость"]; L.push(`<div class="pc-box">${`<div class="pc-box-h">${PC_IC.ticket}<b>${!pr || /бесплатно/i.test(pr) ? "Вход свободный" : "Вход: " + esc(pr)}</b></div>`}</div>`);
+    }
+    if (k === "deal") {
+      const disc = kv["скидка"], pr = kv["цена"], pm = pr && pr.match(/^(.+?)\s*→\s*(.+)$/);
+      if (disc || pr) L.push(`<div class="pc-deal">${pm ? `<s>${esc(pm[1])}</s><b>${esc(pm[2])}</b>` : pr ? `<b>${esc(pr)}</b>` : ""}${disc ? `<em style="--c:${col}">${esc(disc)}</em>` : ""}</div>`);
+      if (t.until) L.push(pcLine("tag", esc(t.until), "acc"));
+      if (kv["место"]) L.push(pcLine("pin", esc(kv["место"]) + " · " + fmtDist(D(p))));
+    }
+    if (k === "lost") { if (kv["где"]) L.push(pcLine("pin", "Где: " + esc(kv["где"]))); if (kv["приметы"]) L.push(pcLine("tag", "Приметы: " + esc(kv["приметы"]))); if (kv["когда"]) L.push(pcLine("clock", "Потеряно: " + esc(kv["когда"]))); if (kv["вознаграждение"]) L.push(pcLine("money", "Вознаграждение: " + esc(kv["вознаграждение"]), "acc")); }
+    if (k === "found") { if (kv["приметы"]) L.push(pcLine("tag", "Приметы: " + esc(kv["приметы"]))); if (kv["где"]) L.push(pcLine("pin", "Где: " + esc(kv["где"]))); if (kv["когда"]) L.push(pcLine("clock", "Найдено: " + esc(kv["когда"]))); }
+    if (k === "ad") { const pr = kv["цена"]; if (pr) L.push(pcLine("money", /бесплатно/i.test(pr) ? "Бесплатно" : esc(pr), "acc")); if (t.until && !st.done) L.push(pcLine("clock", esc(t.until))); }
+    if (k === "talk") L.push(pcLine("cmt", `${p.comments || 0} ${plural(p.comments || 0, "комментарий", "комментария", "комментариев")} · ${p.likes || 0} ${plural(p.likes || 0, "реакция", "реакции", "реакций")}`, "acc"));
+    return L.join("");
+  }
+  // главная кнопка и маленькие кнопки справа
+  function pcActions(p, t, st) {
+    const k = p.category, cfg = PC_CFG[k] || PC_CFG.talk, e = p.event, mine = user && user.id === p.user_id;
+    let main = `<button type="button" class="btn btn-main" data-act="open">${cfg.go}</button>`;
+    if (st.done) main = `<button type="button" class="btn pc-done" disabled>${cfg.done(st)}</button>`;
+    else if (k === "meetup" && e) {
+      const host = mine || (user && (e.host_id === user.id || e.cohost_id === user.id));
+      main = host ? `<button type="button" class="btn btn-main" data-act="manage">Управлять встречей</button>`
+        : e.joined ? `<button type="button" class="btn btn-main" data-act="chat">Открыть чат</button>`
+        : e.capacity && e.members >= e.capacity ? `<button type="button" class="btn pc-done" disabled>Нет свободных мест</button>`
+        : `<button type="button" class="btn btn-main" data-act="join">Присоединиться</button>`;
+    } else if (mine) main = `<button type="button" class="btn btn-main" data-act="open">Подробнее</button>`;
+    else if (k === "lost" || k === "found" || k === "talk") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
+    const side = k === "event" ? `<button type="button" class="pc-ib" data-act="route" aria-label="Маршрут">${PC_IC.route}</button><button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>`
+      : `<button type="button" class="pc-ib" data-act="share" aria-label="Поделиться">${PC_IC.share}</button>`;
+    // автор: изменить, добавить фото, закрыть; остальные — подтвердить или сообщить об устранении происшествия
+    const links = [];
+    if (mine) {
+      links.push(`<button type="button" data-act="edit">${PC_IC.edit}Изменить</button>`);
+      if (!pcPhotos(p).length) links.push(`<button type="button" data-act="edit">${PC_IC.photo}Добавить фото</button>`);
+      if (cfg.close && !(st.ended && !st.closed)) links.push(`<button type="button" data-act="close">${st.closed ? "Вернуть в актуальные" : cfg.close}</button>`);
+    } else if (k === "incident" && !st.done && user) {
+      links.push(`<button type="button" data-act="confirm">Еще актуально</button><button type="button" data-act="fixed">Уже устранено</button>`);
+    }
+    return `<div class="pc-acts">${main}${side}</div>${links.length ? `<div class="pc-links">${links.join("")}</div>` : ""}`;
+  }
+  function postSheetHtml(p) {
+    const c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff3b5c" : c.c, t = pcParse(p), st = pcState(p, t), ph = pcPhotos(p), m = ph[0], cfg = PC_CFG[p.category] || {};
+    const blur = m && shieldFor(m, p.user_id) && !pcRevealed.has(m.id || m.url);
+    const media = m ? `<button type="button" class="pc-media${blur ? " blur" : ""}" data-pc-gal aria-label="${blur ? "Показать фото" : "Открыть фото"}">
+        <img src="${esc(m.thumb || m.url)}" alt="" decoding="async" loading="lazy" data-pc-img>${blur ? `<span class="pc-veil">${PC_IC.eye}<i>Показать</i></span>` : ""}${ph.length > 1 ? `<span class="pc-more">+${ph.length - 1}</span>` : ""}</button>` : "";
+    const status = cfg.st ? `<span class="pc-st${st.done ? " done" : ""}">${cfg.st[st.done ? 1 : 0]}</span>` : st.done ? `<span class="pc-st done">${(cfg.done || (() => "Завершено"))(st)}</span>` : "";
+    return `<div class="mc-grab"></div>
+      <div class="pc-top"><span class="pc-cat" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}${p.is_sos ? "SOS" : c.n}</span>${status}<span class="pc-meta">${fmtDist(D(p))} · ${timeAgo(p.created_at)}</span><button type="button" class="pc-x" id="mcX" aria-label="Закрыть">${PC_IC.x}</button></div>
+      <div class="pc-body${st.done ? " done" : ""}" style="--c:${col}"><div class="pc-tx"><b translate="no">${esc(t.title)}</b>${t.desc ? `<p translate="no">${esc(t.desc)}</p>` : ""}</div>${media}</div>
+      ${(() => { const info = pcInfo(p, t, st, col); return info ? `<div class="pc-info" style="--c:${col}">${info}</div>` : ""; })()}
+      <div class="pc-foot"><button type="button" class="pc-author" data-user="${p.user_id}">${ava(p.author, col)}<span translate="no">${esc(p.author.nickname || p.author.name)}</span></button><span class="pc-stats"><span>${PC_IC.heart}${p.likes || 0}</span><span>${PC_IC.cmt}${p.comments || 0}</span></span></div>
+      ${pcActions(p, t, st)}`;
+  }
   function selectPost(p) {
     selId = p.id; syncMarkers();
-    const c = CATS[p.category] || CATS.talk, m = p.media && p.media[0], img = m && m.type === "image" && !shieldFor(m, p.user_id);
-    $("mapCard").innerHTML = `<div class="mc-grab"></div>
-      <div class="mc-top"><span class="mc-cat" style="--c:${c.c}">${c.e} ${c.n}</span><span class="mc-meta">${fmtDist(D(p))} · ${timeAgo(p.created_at)}</span><button class="x" id="mcX" aria-label="Закрыть">✕</button></div>
-      <div class="mc-body"><div class="th" style="${img ? `background-image:url('${esc(m.url)}')` : `background:${c.c}2b`}">${img ? "" : c.e}</div>
-        <div class="tx"><b translate="no">${esc(p.text)}</b><span><i translate="no">${esc(p.author.name)}</i>${p.media.length > 1 ? " · 📷 " + p.media.length : ""}</span></div></div>
-      <div class="mc-acts"><button class="btn btn-main" data-post="${p.id}">Открыть</button><a class="btn btn-ghost" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">Маршрут</a></div>`;
-    $("mapCard").classList.remove("hidden"); $("v-map").classList.add("carded");
+    const el = $("mapCard"); el.innerHTML = postSheetHtml(p); el.dataset.pid = p.id;
+    // фото не загрузилось — карточка становится текстовой
+    const img = el.querySelector("[data-pc-img]"); if (img) img.onerror = () => { const b = el.querySelector(".pc-media"); if (b) b.remove(); };
+    setSheet(false); el.classList.remove("hidden"); $("v-map").classList.add("carded");
     $("mcX").onclick = (e) => { e.stopPropagation(); hideMapCard(); };
   }
+  async function pcGallery(p) {
+    const ph = pcPhotos(p), m = ph[0]; if (!m) return;
+    if (shieldFor(m, p.user_id) && !pcRevealed.has(m.id || m.url)) {
+      if (!(await confirmSheet("Показать фото?", "Фото скрыто: оно может быть неприятным или еще проверяется модератором.", "Показать"))) return;
+      ph.forEach((x) => pcRevealed.add(x.id || x.url)); selectPost(p);
+    }
+    openMediaViewer((p.media || []).filter((x) => x.type === "image" || x.type === "video").map((x) => ({ type: x.type, url: x.url, poster: x.thumb })), 0);
+  }
   function hideMapCard() { $("mapCard").classList.add("hidden"); $("v-map").classList.remove("carded"); if (selId) { selId = null; if (mapReady) syncMarkers(); } }
-  $("mapCard").onclick = (e) => { const b = e.target.closest("[data-post]"); if (b) openPost(b.dataset.post); };
+  async function pcRefresh(id) { const np = await api.getPost(id).catch(() => cache.get(id)); if (np) { cache.set(id, np); if (selId === id) selectPost(np); } }
+  $("mapCard").onclick = async (e) => {
+    const p = cache.get($("mapCard").dataset.pid); let b;
+    if (!p) return;
+    if (e.target.closest("[data-pc-gal]")) return pcGallery(p);
+    if ((b = e.target.closest("[data-act]"))) {
+      const a = b.dataset.act;
+      if (a === "open") return openPost(p.id);
+      if (a === "share") return sharePost(p);
+      if (a === "comments") return openComments(p.id);
+      if (a === "route") return window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, "_blank", "noopener");
+      if (a === "save") { await doSave(p.id); return pcRefresh(p.id); }
+      if (a === "edit") return openCreate({ edit: p });
+      if (a === "close") { await toggleClosed(p); return pcRefresh(p.id); }
+      if (a === "join") { await doJoin(p.id); return pcRefresh(p.id); }
+      if (a === "manage") return meetingSheet(p.id);
+      if (a === "chat") { if (p.event && p.event.chat_id) return openConv(p.event.chat_id); chTab = "meet"; hist = []; return go("v-chats", false); }
+      if (a === "confirm" || a === "fixed") {
+        if (!requireAuth("Войдите, чтобы ответить")) return;
+        try { await api.addComment(p.id, a === "confirm" ? "✅ Подтверждаю: еще актуально" : "🟢 Сообщаю: уже устранено"); toast(a === "confirm" ? "Спасибо! Автор и соседи увидят подтверждение" : "Спасибо! Автор получит уведомление"); pcRefresh(p.id); }
+        catch (er) { toast(er.message); }
+        return;
+      }
+    }
+    if ((b = e.target.closest("[data-user]"))) return openUser(b.dataset.user);
+  };
   // свайп вниз закрывает карточку
   (() => { let y0 = null; const el = $("mapCard");
     el.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
     el.addEventListener("touchmove", (e) => { if (y0 == null) return; const dy = e.touches[0].clientY - y0; if (dy > 0) el.style.transform = `translateY(${dy}px)`; }, { passive: true });
-    el.addEventListener("touchend", (e) => { const dy = y0 == null ? 0 : e.changedTouches[0].clientY - y0; el.style.transform = ""; y0 = null; if (dy > 70) hideMapCard(); });
+    el.addEventListener("touchend", (e) => { const dy = y0 == null ? 0 : e.changedTouches[0].clientY - y0; el.style.transform = ""; y0 = null; if (dy > 70) hideMapCard(); else if (dy < -60 && el.dataset.pid) openPost(el.dataset.pid); });
   })();
   function focusPost(p) {
     pendingFocus = null; $("mapList").classList.add("hidden"); $("mapListBtn").textContent = "☰";
@@ -284,22 +482,96 @@
   }
   function renderMapList() {
     const list = (mapReady ? inView() : mapPosts).sort((a, b) => D(a) - D(b));
-    $("mapList").innerHTML = '<div class="lbl">На экране, по расстоянию</div>' + (list.length ? list.map(rowPost).join("") : '<div class="empty"><b>Пусто</b>В видимой области нет публикаций. Отдалите карту или смените категорию.</div>');
+    $("mapList").innerHTML = '<div class="lbl">На карте, по расстоянию</div>' + (list.length ? list.map(rowPost).join("") : '<div class="empty"><b>Пусто</b>В видимой области нет публикаций. Отдалите карту или смените категорию.</div>');
   }
   $("mapList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (b) openPost(b.dataset.post); };
 
-  /* picker */
-  let pick = null;
+  /* =====================================================
+     выбор места: карта NEAR, метка в центре, поиск, адрес
+     ===================================================== */
+  let pick = null, pickTitle = "Выберите место", pickOkAllowed = false, pickRevT = null, pickSeq = 0, pickName = "";
+  const GEO = "https://nominatim.openstreetmap.org/";
+  const geoCache = new Map();
+  // адрес по точке (OpenStreetMap); без адреса — район
+  async function reverseAddr(lat, lng) {
+    const key = lat.toFixed(4) + "," + lng.toFixed(4);
+    if (geoCache.has(key)) return geoCache.get(key);
+    try {
+      const r = await fetch(`${GEO}reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=ru`, { headers: { Accept: "application/json" } });
+      if (!r.ok) throw new Error();
+      const j = await r.json(), a = j.address || {};
+      const street = [a.road || a.pedestrian || a.footway, a.house_number].filter(Boolean).join(", ");
+      const res = { name: j.name && j.name !== a.road ? j.name : "", street };
+      geoCache.set(key, res); return res;
+    } catch (e) { return null; }
+  }
+  function pickSetAddr(c, name, street) {
+    const dn = nearestDistrict({ lat: c.lat, lng: c.lng }), d = pos.real ? N.dist(pos, { lat: c.lat, lng: c.lng }) : null;
+    $("pickAddr").textContent = name || street || (dn ? dn + " район" : "Алматы");
+    $("pickHint").textContent = [name && street ? street : "", dn ? dn + " район, Алматы" : "Алматы", d != null ? fmtDist(d) + " от вас" : ""].filter(Boolean).join(" · ");
+  }
+  function pickMoved() {
+    const c = pick.getCenter(); pickOkAllowed = true; $("pickOk").disabled = false;
+    pickSetAddr(c, pickName, ""); clearTimeout(pickRevT);
+    const seq = ++pickSeq;
+    pickRevT = setTimeout(async () => { const r = await reverseAddr(c.lat, c.lng); if (seq !== pickSeq || !r) return; pickSetAddr(c, pickName || r.name, r.street); pick._addr = { name: pickName || r.name, street: r.street }; }, 600);
+  }
   async function openPicker(center) {
     go("sv-pick");
+    $("pickTitle").textContent = pickTitle; pickTitle = "Выберите место";
+    $("pickQ").value = ""; $("pickRes").classList.add("hidden"); $("pickQx").classList.add("hidden"); pickName = "";
+    // уже выбранная точка или ваша реальная геолокация — можно подтвердить сразу; центр города — нет
+    const has = !!(cr.loc) || pos.real;
+    pickOkAllowed = has; $("pickOk").disabled = !has;
+    $("pickAddr").textContent = has ? "…" : "Выберите точку"; $("pickHint").textContent = has ? "" : "Передвиньте карту или найдите адрес";
     let style;
-    try { await loadML(); style = await mapStyle(mapTheme); } catch (e) { toast("Карта не загрузилась. Проверьте интернет."); back(); return; }
+    try { await loadML(); style = await mapStyle(mapTheme); } catch (e) { toast("Карта не загрузилась. Проверьте интернет и попробуйте еще раз"); back(); return; }
+    const start = cr.loc || center;
     if (!pick) {
-      pick = new maplibregl.Map({ container: "pickMap", style, center: [center.lng, center.lat], zoom: 16, minZoom: 9, dragRotate: false, touchPitch: false, attributionControl: { compact: true } });
+      pick = new maplibregl.Map({ container: "pickMap", style, center: [start.lng, start.lat], zoom: 16, minZoom: 9, dragRotate: false, touchPitch: false, attributionControl: { compact: true } });
       pick.touchZoomRotate.disableRotation();
-      pick.on("move", () => { const c = pick.getCenter(); $("pickHint").textContent = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
-    } else pick.jumpTo({ center: [center.lng, center.lat], zoom: 16 });
+      pick.on("dragstart", () => { pickName = ""; });
+      pick.on("moveend", (e) => { if (e.originalEvent || e.byUser) pickMoved(); });
+    } else pick.jumpTo({ center: [start.lng, start.lat], zoom: 16 });
     setTimeout(() => pick.resize(), 80);
+    if (has) { const c = { lat: start.lat, lng: start.lng }; if (cr.loc && cr.loc.addr) { $("pickAddr").textContent = cr.loc.addr; pickSetAddr(c, cr.loc.addr, ""); } else { pickSetAddr(c, "", ""); reverseAddr(c.lat, c.lng).then((r) => r && pickSetAddr(c, r.name, r.street)); } }
   }
+  // поиск адреса и заведений в Алматы
+  let pickQT = null;
+  $("pickQ").oninput = () => {
+    const q = $("pickQ").value.trim(); $("pickQx").classList.toggle("hidden", !q); clearTimeout(pickQT);
+    if (q.length < 3) { $("pickRes").classList.add("hidden"); return; }
+    pickQT = setTimeout(async () => {
+      $("pickRes").classList.remove("hidden"); $("pickRes").innerHTML = '<div class="pk-msg">Ищем...</div>';
+      try {
+        const r = await fetch(`${GEO}search?format=jsonv2&q=${encodeURIComponent(q)}&limit=6&accept-language=ru&viewbox=76.70,43.45,77.15,43.10&bounded=1&addressdetails=1`, { headers: { Accept: "application/json" } });
+        if (!r.ok) throw new Error();
+        const list = await r.json();
+        if ($("pickQ").value.trim() !== q) return;
+        $("pickRes").innerHTML = list.length ? list.map((x, i) => { const a = x.address || {}, nm = x.name || [a.road, a.house_number].filter(Boolean).join(", ") || x.display_name.split(",")[0];
+          const sub = [a.road && nm !== a.road ? [a.road, a.house_number].filter(Boolean).join(", ") : "", a.suburb || a.city_district || ""].filter(Boolean).join(" · ");
+          return `<button type="button" data-i="${i}"><b>${esc(nm)}</b><span>${esc(sub || "Алматы")}</span></button>`; }).join("") : '<div class="pk-msg">Ничего не нашли. Передвиньте карту к нужному месту</div>';
+        $("pickRes")._list = list;
+      } catch (e) { $("pickRes").innerHTML = '<div class="pk-msg">Поиск сейчас недоступен. Выберите место на карте</div>'; }
+    }, 500);
+  };
+  $("pickQx").onclick = () => { $("pickQ").value = ""; $("pickQx").classList.add("hidden"); $("pickRes").classList.add("hidden"); };
+  $("pickRes").onclick = (e) => {
+    const b = e.target.closest("[data-i]"); if (!b || !pick) return;
+    const x = ($("pickRes")._list || [])[+b.dataset.i]; if (!x) return;
+    pickName = b.querySelector("b").textContent; $("pickRes").classList.add("hidden"); $("pickQ").blur();
+    pick.jumpTo({ center: [+x.lon, +x.lat], zoom: 17 }); pickMoved();
+  };
+  $("pickLoc").onclick = async () => {
+    try { const g = await getGeo(true); pickName = ""; if (pick) { pick.jumpTo({ center: [g.lng, g.lat], zoom: 17 }); pickMoved(); } }
+    catch (e) { toast("Не удалось определить местоположение. Включите геолокацию или выберите точку на карте"); }
+  };
   $("pickBack").onclick = back;
-  $("pickOk").onclick = () => { if (pick) { const c = pick.getCenter(); cr.loc = { lat: c.lat, lng: c.lng, how: "map" }; renderLoc(); } back(); };
+  // подтверждаем только выбранную точку (не центр города по умолчанию)
+  $("pickOk").onclick = () => {
+    if (!pick || !pickOkAllowed) return;
+    const c = pick.getCenter(), ad = pick._addr || {}, addr = ad.name || ad.street || "";
+    cr.loc = { lat: c.lat, lng: c.lng, how: "map", addr };
+    if (ad.name && FORM[cr.type] && FORM[cr.type].place && !$("crPlace").value.trim()) $("crPlace").value = ad.name;
+    renderLoc(); saveDraft(); back();
+  };

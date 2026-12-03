@@ -17,10 +17,14 @@
 <link rel="preload" href="fonts/inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <script>/* тема до отрисовки — без вспышки */try{var t=localStorage.getItem("near_theme")||"system";document.documentElement.dataset.theme=t==="light"||(t==="system"&&matchMedia("(prefers-color-scheme: light)").matches)?"light":"dark"}catch(e){}</script>
-<link rel="stylesheet" href="css/app.min.css">
+<style>
+#nearSplash{position:fixed;inset:0;z-index:2147483647;background:#12121e;color:#f5f3fa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font:16px system-ui;transition:opacity .25s; text-align:center;padding:24px}html[data-theme=light] #nearSplash{background:#f7f5fa;color:#211b2b}#nearSplash img{border-radius:24px;animation:nearPulse 1.6s ease-in-out infinite}#nearSplash strong{font-size:38px;letter-spacing:5px}#nearSplash i{width:100px;height:4px;border-radius:4px;background:linear-gradient(90deg,#ff7848,#ec398e,#a54ee7);animation:nearPulse 1.2s infinite}#nearSplash button{padding:12px 24px;border-radius:12px;border:0;background:#8544c0;color:white;font:inherit}#nearSplash button[hidden]{display:none}#nearSplash.done{opacity:0;pointer-events:none}@keyframes nearPulse{50%{transform:scale(.94);opacity:.65}}@media(prefers-reduced-motion:reduce){#nearSplash,#nearSplash img,#nearSplash i{animation:none;transition:none}}
+</style><link rel="stylesheet" href="css/app.min.css">
 <link rel="stylesheet" href="css/near.min.css">
 </head>
 <body class="authing">
+<div id="nearSplash" role="status" aria-live="polite"><img src="icon-192.png" width="84" height="84" alt=""><strong>NEAR</strong><span>Твой город. Твои люди.</span><span id="splashText">Загружаем NEAR…</span><i></i><button id="splashRetry" hidden type="button" onclick="location.reload()">Повторить</button></div>
+<script>window.nearSplashTimer=setTimeout(function(){var s=document.getElementById('nearSplash');if(!s)return;document.getElementById('splashText').textContent='Не удалось быстро запустить NEAR. Проверьте интернет.';document.getElementById('splashRetry').hidden=false;},10000);</script>
 <div class="screen" id="screen">
 
   <!-- ============ AUTH ============ -->
@@ -42,7 +46,7 @@
     </form>
 
     <form id="f-signup" class="auth-p hidden" novalidate>
-      <div class="steps"><i class="on"></i><i></i></div>
+      
       <div class="err" data-err></div>
       <div class="st" data-st="1">
         <h1>Создать аккаунт</h1>
@@ -54,7 +58,7 @@
           <div class="pw-meter"><i></i><i></i><i></i><i></i></div><div class="hint" id="pwHint">Минимум 8 символов, буквы и цифры</div></div>
         <label class="rules-check"><input type="checkbox" name="rules"> <span>Принимаю <button type="button" class="lnk" data-rules>правила NEAR</button></span></label>
         <div class="cap" data-cap></div>
-        <button class="btn btn-main big" type="button" data-next>Создать аккаунт</button>
+        <button class="btn btn-main big" type="submit" data-next>Создать аккаунт</button>
       </div>
       <div class="st hidden" data-st="2">
         <h1>Последний штрих</h1>
@@ -112,25 +116,28 @@
 
   <!-- ============ HEADER ============ -->
   <div class="app-top">
-    <div class="logo"><span class="logo-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></span>NEAR</div>
-    <button class="loc-pill" id="locBtn"><i></i><span id="locName">Алматы</span> ▾</button>
-    <button class="bell" id="bellBtn" aria-label="Уведомления">🔔<span class="notif-badge hidden" id="bellBadge">0</span></button>
+    <div class="logo"><span class="logo-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></span></div>
+    <button class="loc-pill" id="locBtn" aria-label="Где смотреть и радиус"><span class="lp-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></span><span class="lp-t"><b id="locName">Алматы</b><small id="locSub">в радиусе 3 км</small></span><span class="lp-ch"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></button>
+    <button class="iconbtn top-search" data-search aria-label="Поиск"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+    <button class="bell" id="bellBtn" aria-label="Уведомления"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="notif-badge hidden" id="bellBadge">0</span></button>
   </div>
 
   <!-- ============ FEED ============ -->
   <div class="view" id="v-feed">
-    <div class="demo-strip hidden" id="demoStrip">🧪 <span>Демо-режим: данные хранятся только на этом устройстве. Подключите Supabase, чтобы все видели публикации друг друга.</span></div>
-    <div class="guest-bar hidden" id="guestBar" role="note"><span>👋 Вы смотрите как гость</span><button type="button" data-auth-open="login">Войти</button></div>
-    <div class="restrict-bar hidden" id="restrictBar" role="status"></div>
-    <div class="feed-tools"><button class="search" data-search>🔍 Поиск по публикациям рядом</button><button class="iconbtn" id="refreshBtn" title="Обновить" aria-label="Обновить">↻</button></div>
-    <div class="feed-loc" id="feedLoc" aria-live="polite">📍 Определяем место...</div>
-    <div class="radius" id="radius">
+    <div class="feed-legacy hidden" aria-hidden="true">
+      <div class="demo-strip hidden" id="demoStrip">🧪 <span>Демо-режим: данные хранятся только на этом устройстве. Подключите Supabase, чтобы все видели публикации друг друга.</span></div>
+      <div class="guest-bar hidden" id="guestBar" role="note"><span>👋 Вы смотрите как гость</span><button type="button" data-auth-open="login">Войти</button></div>
+      <div class="feed-tools"><button class="search" data-search>🔍 Поиск по публикациям рядом</button><button class="iconbtn" id="refreshBtn" title="Обновить" aria-label="Обновить">↻</button></div>
+      <div class="feed-loc" id="feedLoc" aria-live="polite">📍 Определяем место...</div>
+      <div class="radius" id="radius">
       <button data-r="500">500 м</button><button data-r="1000">1 км</button><button data-r="3000" class="on">3 км</button><button data-r="5000">5 км</button><button data-r="10000">10 км</button>
+      </div>
+      <div class="sort-bar" id="sortBar"></div>
+      <div class="changes" id="changes"><b><i class="live"></i>Что изменилось за час</b><span id="changesText">загружаем...</span></div>
     </div>
-    <div class="sort-bar" id="sortBar"></div>
+    <div class="restrict-bar hidden" id="restrictBar" role="status"></div>
     <div class="chips" id="cats"></div>
     <div class="push-inv hidden" id="pushInvite"></div>
-    <div class="changes" id="changes"><b><i class="live"></i>Что изменилось за час</b><span id="changesText">загружаем...</span></div>
     <div id="posts"><div class="spin"></div></div>
   </div>
 
@@ -139,15 +146,16 @@
     <div class="mapbox"><div id="map"></div></div>
     <div class="map-ui">
       <div class="chips" id="mapCats"></div>
-      <div class="map-flt" id="mapFlt" role="group" aria-label="Фильтр карты"></div>
-      <div class="map-rad" id="mapRad"><button data-r="500">500 м</button><button data-r="1000">1 км</button><button data-r="3000" class="on">3 км</button><button data-r="5000">5 км</button><button data-r="10000">10 км</button></div>
-      <div class="map-geo bad" id="mapGeo"><span>Определяем местоположение...</span></div>
+      <div class="map-flt hidden" id="mapFlt" role="group" aria-label="Фильтр карты"></div>
+      <div class="map-rad hidden" id="mapRad"><button data-r="500">500 м</button><button data-r="1000">1 км</button><button data-r="3000" class="on">3 км</button><button data-r="5000">5 км</button><button data-r="10000">10 км</button></div>
+      <div class="map-geo bad hidden" id="mapGeo"><span>Определяем местоположение...</span></div>
     </div>
     <button type="button" class="map-here hidden" id="mapHere">🔍 Искать здесь</button>
     <div class="map-msg hidden" id="mapMsg"></div>
-    <div class="map-count" id="mapCount">—</div>
-    <div class="map-mode" id="mapMode" role="group" aria-label="Что показывать на карте"><button type="button" data-mm="screen" class="on">На экране</button><button type="button" data-mm="radius">В радиусе</button></div>
-    <div class="map-fab"><button id="mapTheme" title="Светлая / темная карта">🌓</button><button id="mapLocate" title="Где я">◎</button><button id="mapListBtn" title="Список">☰</button></div>
+    <div class="map-count hidden" id="mapCount">—</div>
+    <div class="map-sheet" id="mapSheet"><button type="button" class="ms-head" id="msHead" aria-expanded="false"><i class="ms-grip"></i><span class="ms-t"><b>Рядом сейчас</b><span id="msCnt"></span></span><span class="ms-sub" id="msSub"></span></button><div class="ms-list" id="msList"></div></div>
+    <div class="map-mode hidden" id="mapMode" role="group" aria-label="Что показывать на карте"><button type="button" data-mm="screen" class="on">На экране</button><button type="button" data-mm="radius">В радиусе</button></div>
+    <div class="map-fab"><button id="mapTheme" title="Светлая / темная карта">🌓</button><button id="mapLocate" title="Где я">◎</button><button id="mapListBtn" class="hidden" title="Список">☰</button></div>
     <div class="map-list hidden" id="mapList"></div>
     <div class="map-card hidden" id="mapCard"></div>
   </div>
@@ -263,56 +271,91 @@
 
   <!-- ============ CREATE ============ -->
   <div class="view" id="v-create">
-    <div class="sub-h"><button class="back hidden" id="crBack">‹</button><div><b id="crTitle">Новая публикация</b><small id="crSub">что происходит рядом?</small></div></div>
-    <div class="type-grid" id="typeGrid"></div>
-    <div id="crMediaBlock">
-      <div class="media-row" id="mediaRow">
-        <button class="m-add" id="addCamera" type="button"><span>📷</span>Камера</button>
-        <button class="m-add" id="addGallery" type="button"><span>🖼️</span>Галерея</button>
+    <div class="cr-top"><button type="button" class="cr-ib" id="crClose" aria-label="Закрыть"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button><span id="crTitle">Создание</span><button type="button" class="cr-ib" id="crMore" aria-label="Еще"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+
+    <!-- 1. выбор категории: до выбора ничего больше не показываем -->
+    <div id="crTypeBox">
+      <h1 class="cr-h">Что происходит рядом?</h1>
+      <p class="cr-sub">Выберите тип публикации</p>
+      <div class="type-grid" id="typeGrid"></div>
+      <div class="ferr" data-ferr="type"></div>
+    </div>
+    <button type="button" class="cr-typerow hidden" id="crTypeRow"><i id="crTypeIc"></i><b id="crTypeName"></b><span id="crTypeChg">Изменить</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+
+    <div class="cr-form hidden" id="crForm">
+      <h1 class="cr-h" id="crHead"></h1>
+      <!-- 2. название и описание -->
+      <div class="cr-fld" id="crNameBox"><input id="crName" maxlength="80" autocomplete="off" aria-label="Название"><div class="ferr" data-ferr="name"></div></div>
+      <div class="cr-fld"><textarea id="crText" maxlength="1000" aria-label="Описание"></textarea><div class="ferr" data-ferr="text"></div></div>
+      <!-- 3. медиа -->
+      <div class="media-row empty" id="mediaRow"></div>
+      <div class="cr-tools" id="crMediaBlock">
+        <button type="button" class="cr-tool" id="addGallery" aria-label="Фото из галереи"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg></button>
+        <button type="button" class="cr-tool" id="addCamera" aria-label="Снять фото"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
+        <button type="button" class="cr-tool" id="addVideo" aria-label="Снять видео"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.2 3.1a.5.5 0 0 0 .8-.4V8.3a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></button>
+        <span class="counter"><span id="crCount">0</span>/1000</span>
       </div>
       <input type="file" id="fileGallery" accept="image/*,video/*" multiple hidden>
-      <input type="file" id="fileCamera" accept="image/*,video/*" capture="environment" hidden>
-    </div>
-    <div class="fld"><textarea id="crText" maxlength="1000" placeholder="Опишите, что произошло, где и когда"></textarea><div class="counter"><span id="crCount">0</span>/1000</div></div>
-    <div id="crEvent" class="hidden">
-      <div id="crMeetBox" class="hidden"><div class="lbl">Категория встречи</div><div class="meet-cats" id="crMeetCat"></div></div>
-      <div class="row2">
-        <div class="fld"><label>Начало</label><input type="datetime-local" id="crWhen"></div>
-        <div class="fld"><label>Мест</label><input type="number" id="crCap" min="1" max="10000" placeholder="без лимита" inputmode="numeric"></div>
+      <input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
+      <input type="file" id="fileVideo" accept="video/*" capture="environment" hidden>
+
+      <!-- 4. параметры категории -->
+      <div class="cr-det" id="crDetails"></div>
+
+      <!-- 5. место -->
+      <div class="cr-sec" id="crLocBlock">
+        <button type="button" class="cr-row cr-loc" id="crPick"><span class="cr-row-ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></span><span class="cr-row-t"><b id="crLocT">Место</b><span id="crLocS">Не выбрано</span></span><span class="cr-chev"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span></button>
+        <div class="cr-locbtns" id="crLocBtns"><button type="button" id="crHere"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8z"/></svg>Я сейчас на месте</button><button type="button" id="crPickBtn"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>Выбрать на карте</button></div>
+        <div class="ferr" data-ferr="loc"></div>
+        <div class="cr-fld hidden" id="crPlaceBox"><input id="crPlace" maxlength="60" autocomplete="off"><div class="ferr" data-ferr="place"></div></div>
+        <!-- 6. приватность -->
+        <div class="cr-privm hidden" id="crPrivM"><div class="cr-flbl">Кто видит точное место</div>
+          <div class="cr-chips"><button type="button" data-priv="all">Все</button><button type="button" data-priv="members">Только участники</button><button type="button" data-priv="approx">Никто, только район</button></div>
+          <div class="cr-hint" id="crPrivHint"></div></div>
+        <div class="cr-row cr-sw" id="crFuzzyRow"><span class="cr-row-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="cr-row-t"><b>Приблизительное место</b><span id="crFuzzyS">Точка смещается примерно на 200 м</span></span><button class="tg on" id="crFuzzy" type="button" aria-label="Приблизительное место"></button></div>
       </div>
-      <div class="fld" id="crEndBox"><label>Окончание (необязательно)</label><input type="datetime-local" id="crEnd"></div>
-      <p class="dim" id="crPilot" style="font-size:12px">Встречи сейчас доступны участникам закрытого пилота. Возрастная проверка появится до открытого запуска.</p>
+
+      <div class="err" id="crErr"></div>
+      <div class="progress" id="crProg"></div>
+      <div class="cr-foot"><button class="btn btn-main big" id="pubBtn" type="button">Опубликовать</button><small id="crFootNote">Публикация появится в ленте и на карте</small></div>
     </div>
-    <div id="crLocBlock">
-      <div class="loc-box"><span class="e">📍</span><div><b id="crLocT">Место не выбрано</b><span id="crLocS">нажмите кнопку ниже</span></div></div>
-      <div class="loc-btns"><button type="button" id="crHere">📍 Где я сейчас</button><button type="button" id="crPick">🗺️ На карте</button></div>
-      <div class="sw-row"><span>Скрыть точное место (±200 м)</span><button class="tg on" id="crFuzzy" type="button"></button></div>
-    </div>
-    <div class="err" id="crErr"></div>
-    <button class="btn btn-main big" id="pubBtn" type="button">Опубликовать</button>
-    <div class="progress" id="crProg"></div>
   </div>
 
   <!-- PICK LOCATION -->
   <div class="view" id="sv-pick">
     <div class="mapbox"><div id="pickMap"></div></div>
-    <div class="sub-h"><button class="back" id="pickBack">‹</button><div><b>Выберите место</b><small>двигайте карту</small></div></div>
-    <div class="cross">📍</div>
-    <div class="pick-bar"><div class="hint2" id="pickHint">Метка в центре карты</div><button class="btn btn-main big" id="pickOk" type="button">Готово</button></div>
+    <div class="pk-top">
+      <div class="pk-head"><button type="button" class="pk-back" id="pickBack" aria-label="Назад"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><b id="pickTitle">Выберите место</b></div>
+      <div class="pk-search"><span class="pk-sic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><input id="pickQ" type="search" placeholder="Найти адрес или заведение" autocomplete="off" enterkeyhint="search"><button type="button" class="pk-clr hidden" id="pickQx" aria-label="Очистить"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+      <div class="pk-res hidden" id="pickRes"></div>
+    </div>
+    <div class="pk-pin" aria-hidden="true"><svg viewBox="0 0 40 52" width="40" height="52"><path d="M20 51s17-15.5 17-30A17 17 0 1 0 3 21c0 14.5 17 30 17 30z" fill="var(--accent)" stroke="#fff" stroke-width="2.5"/><circle cx="20" cy="20" r="6.5" fill="none" stroke="#fff" stroke-width="3"/></svg><i></i></div>
+    <button type="button" class="pk-loc" id="pickLoc" aria-label="Мое местоположение"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg></button>
+    <div class="pk-bar">
+      <div class="pk-addr"><span class="pk-aic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></span><div><b id="pickAddr">Выберите точку</b><span id="pickHint">Передвиньте карту или найдите адрес</span></div></div>
+      <button class="btn btn-main big" id="pickOk" type="button" disabled>Подтвердить место</button>
+    </div>
   </div>
 
   <!-- POST DETAIL -->
   <div class="view" id="sv-post">
-    <div class="sub-h"><button class="back" data-back aria-label="Назад">‹</button><div><b>Публикация</b><small id="pdSub"></small></div></div>
+    <div class="pd-h"><button type="button" class="cv-back" data-back aria-label="Назад"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><b>Публикация</b><small id="pdSub" class="hidden"></small><button type="button" class="cv-back" id="pdMore" aria-label="Меню публикации"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
     <div id="pdBody"><div class="spin"></div></div>
   </div>
 
 
   <!-- ============ CHATS ============ -->
   <div class="view" id="v-chats">
-    <div class="cr-title">Чаты</div>
-    <div class="seg" id="chSeg"><button data-t="chats" class="on">Общие чаты</button><button data-t="friends">Друзья <span class="mini-badge hidden" id="reqBadge"></span></button></div>
-    <div id="chBody"><div class="spin"></div></div>
+    <div class="ch-top"><b class="ch-t">Чаты</b>
+      <button type="button" class="ch-ib" id="chBell" aria-label="Уведомления"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="ch-dot hidden" id="chBellDot"></span></button></div>
+    <div class="seg ch-seg" id="chSeg"><button data-t="general" class="on">Общий чат</button><button data-t="meet">Встречи<span class="ch-cnt hidden" id="meetBadge"></span></button></div>
+    <div id="chBody"></div>
+    <div class="ch-general hidden" id="chGeneral">
+      <div class="ch-rooms hidden" id="chRooms"></div>
+      <div class="ch-room" id="chRoom"></div>
+      <button type="button" class="ch-pin" id="chPin"><span class="ch-pin-ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 10.8V4h6v6.8l3 3.2H6z"/></svg></span><span><b>Закреплено:</b> Правила общения в NEAR</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+      <div class="conv-slot" id="convSlot"></div>
+    </div>
   </div>
 
   <!-- FIND PEOPLE -->
@@ -331,17 +374,19 @@
   <!-- CONVERSATION -->
   <div class="view" id="sv-conv">
     <div class="conv-h">
-      <button class="back" data-back aria-label="Назад">‹</button>
+      <button class="cv-back" data-back aria-label="Назад"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
       <div class="conv-who" id="convWho"></div>
-      <button class="iconbtn" id="convMenu" aria-label="Меню чата">⋯</button>
+      <button class="cv-back" id="convMenu" aria-label="Меню чата"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
     </div>
-    <div class="conv-msgs" id="convMsgs" aria-live="polite"></div>
-    <div class="clean-note">🛡 NEAR Clean автоматически скрывает ненормативную лексику и опасные ссылки.</div>
-    <div class="cs-reply hidden" id="cvReply"><span></span><button id="cvReplyX" aria-label="Отменить ответ">✕</button></div>
-    <form class="composer" id="composer">
-      <input id="msgIn" placeholder="Написать сообщение..." autocomplete="off" maxlength="1000" aria-label="Сообщение" enterkeyhint="send">
-      <button type="submit" class="cbtn send" id="sendBtn" aria-label="Отправить">➤</button>
-    </form>
+    <div class="conv-meet hidden" id="convMeet"></div>
+    <div class="conv-body" id="convBody">
+      <div class="conv-msgs" id="convMsgs" aria-live="polite"></div>
+      <div class="cs-reply hidden" id="cvReply"><span></span><button id="cvReplyX" type="button" aria-label="Отменить ответ">✕</button></div>
+      <form class="composer" id="composer">
+        <input id="msgIn" placeholder="Сообщение..." autocomplete="off" maxlength="1000" aria-label="Сообщение" enterkeyhint="send">
+        <button type="submit" class="cbtn send" id="sendBtn" aria-label="Отправить"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button>
+      </form>
+    </div>
   </div>
 
   <!-- NEAR SHIELD: центр безопасности -->
@@ -425,16 +470,11 @@
 
   <!-- ============ TABBAR ============ -->
   <div class="tabbar">
-    <div class="tb-pill">
-      <button class="tb on" data-v="v-feed" title="Лента" aria-label="Лента"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/></svg></button>
-      <button class="tb" data-v="v-map" title="Карта" aria-label="Карта"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg></button>
-      <button class="tb" data-v="v-disc" title="Открытия" aria-label="Открытия"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></button>
-    </div>
+    <button class="tb on" data-v="v-feed" aria-label="Лента"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/></svg><span class="tl">Лента</span></button>
+    <button class="tb" data-v="v-map" aria-label="Карта"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span class="tl">Карта</span></button>
     <button class="tb-plus" data-v="v-create" title="Создать" aria-label="Создать"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-    <div class="tb-pill">
-      <button class="tb" data-v="v-chats" title="Сообщения" aria-label="Сообщения"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="dot hidden" id="chatBadge">0</span></button>
-      <button class="tb" data-v="v-prof" title="Профиль" aria-label="Профиль"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg></button>
-    </div>
+    <button class="tb" data-v="v-chats" aria-label="Чаты"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="tl">Чаты</span><span class="dot hidden" id="chatBadge">0</span></button>
+    <button class="tb" data-v="v-prof" aria-label="Профиль"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg><span class="tl">Профиль</span></button>
   </div>
 </div>
 

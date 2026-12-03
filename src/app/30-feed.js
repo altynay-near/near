@@ -1,8 +1,24 @@
-  /* =====================================================
+/* =====================================================
      FEED
      ===================================================== */
   let feedDirty = false;
-  function chipsHtml(active) { return CHIPS.map(([k, n]) => `<button class="chip${k === active ? " on" : ""}" data-c="${k}">${n}</button>`).join(""); }
+  // v15: иконки категорий (линейные, цвет берется из CATS)
+  const CAT_IC = {
+    incident: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+    event: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+    deal: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/></svg>',
+    lost: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    found: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>',
+    meetup: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
+    ad: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></svg>',
+    talk: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    sos: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/></svg>'
+  };
+  const CHIP_CAT = { lostfound: "lost" };
+  function chipsHtml(active) {
+    return CHIPS.map(([k, n]) => { const ck = CHIP_CAT[k] || k, c = CATS[ck];
+      return `<button class="chip${k === active ? " on" : ""}" data-c="${k}"${c ? ` style="--c:${c.c}"` : ""}>${c ? CAT_IC[ck] || "" : ""}${n}</button>`; }).join("");
+  }
   $("cats").innerHTML = chipsHtml("all");
   $("cats").onclick = (e) => { const b = e.target.closest("[data-c]"); if (!b) return; feedCat = b.dataset.c; $("cats").innerHTML = chipsHtml(feedCat); saveFeedPrefs(); Obs.track("filter_changed", { category: feedCat }); loadFeed(); };
   $("radius").onclick = (e) => { const b = e.target.closest("[data-r]"); if (!b) return; setRadius(+b.dataset.r); saveFeedPrefs(); Obs.track("filter_changed", { radius: R }); loadFeed(); };
@@ -62,8 +78,7 @@
     if (p.status === "draft") return '<span class="nst">✎ Черновик</span>';
     if (expired(p)) return '<span class="nst done">⏱ Срок истек</span>';
     if (p.is_sos) return '<span class="nst red">🆘 SOS</span>';
-    const h = (Date.now() - new Date(p.created_at)) / 3600e3;
-    return h < 24 ? '<span class="nst live">● Актуально</span>' : "";
+    return ""; // v15: метку "Актуально" не показываем — свежесть видна по времени
   }
   function meetBar(p) {
     if (!p.event) return "";
@@ -73,25 +88,26 @@
     const btn = closed ? `<span class="mb-st">${e.status === "cancelled" ? "Отменена" : "Завершена"}</span>`
       : started ? (p.category === "meetup" ? `<button class="mb-go ghost" data-meet="${p.id}">Участники</button>` : "")
       : `<button class="mb-go${e.joined ? " on" : ""}" data-join="${p.id}"${full ? " disabled" : ""}>${e.joined ? "✓ Вы идете" : full ? "Мест нет" : p.category === "meetup" ? "Вступить" : "Иду"}</button>`;
-    return `<div class="meet-bar"><div class="mb-i">${mc ? `<b>${mc.e} ${mc.n}</b>` : ""}<span>🗓 ${fmtWhen(e.starts_at)}</span><span>👥 <b class="mb-n">${e.members}${e.capacity ? "/" + e.capacity : ""}</b></span></div>${btn}</div>`;
+    return `<div class="meet-bar"><div class="mb-i">${mc ? `<b>${mc.e} ${mc.n}</b>` : ""}<span>🗓 ${fmtWhen(e.starts_at)}</span><span>👥 <b class="mb-n">${p.category === "meetup" ? meetCount(e) + (e.capacity ? "/" + meetTotal(e) : "") : e.members + (e.capacity ? "/" + e.capacity : "")}</b></span></div>${btn}</div>`;
   }
   function card(p) {
     const c = CATS[p.category] || CATS.talk, closed = p.status === "closed", long = p.text.length > LONG_TEXT || (p.text.match(/\n/g) || []).length > 4;
     const catName = p.category === "meetup" ? "Встреча" : c.n;
+    const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
     return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
-        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><span>${timeAgo(p.created_at)}${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}</span></div>
+        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><span>${timeAgo(p.created_at)} · <button class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}${statusChip(p)}</span></div>
+        ${tag}
         <button class="pmenu" data-pmenu="${p.id}" aria-label="Меню публикации">${IC.more}</button></header>
-      <div class="post-place"><span class="cat" style="--c:${c.c}">${p.is_sos ? "🆘 SOS" : c.e + " " + catName}</span><button data-onmap="${p.id}">📍 ${fmtDist(D(p))} от вас</button>${statusChip(p)}</div>
+      <div class="post-body">
       <div class="post-d${long ? " clamp" : ""}" translate="no">${esc(p.text)}</div>${long ? '<button class="more-t" data-moretext>Показать полностью</button>' : ""}
       ${galleryHtml(p)}
       ${meetBar(p)}
       <div class="acts4"><button class="ab4 lk${p.liked ? " on" : ""}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится, ${p.likes}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes}</b></button>
         <button class="ab4" data-cmt="${p.id}" aria-label="Комментарии, ${p.comments}">${IC.cmt}<b>${p.comments}</b></button>
-        <button class="ab4 sh" data-share="${p.id}" aria-label="Поделиться">${IC.share}<b>&nbsp;</b></button>
-        <button class="ab4 sv${p.saved ? " on" : ""}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? IC.saveOn : IC.save}<b>&nbsp;</b></button></div>
-      ${p.comments ? `<button class="cmt-prev" data-cmt="${p.id}">Посмотреть все ${p.comments} ${plural(p.comments, "комментарий", "комментария", "комментариев")}</button>` : ""}
-      <button class="cmt-quick" data-cmt="${p.id}" aria-label="Написать комментарий">${user ? ava(user) : ""}<span>Написать комментарий...</span></button>
+        <button class="ab4 sh" data-share="${p.id}" aria-label="Поделиться">${IC.share}</button>
+        <button class="ab4 sv${p.saved ? " on" : ""}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? IC.saveOn : IC.save}</button></div>
+      </div>
     </article>`;
   }
   // обновление счетчиков без перерисовки (галерея и видео не сбрасываются)
@@ -99,7 +115,7 @@
     qa(`.post[data-post="${p.id}"]`).forEach((el) => {
       const lk = el.querySelector("[data-like]"); if (lk) { lk.classList.toggle("on", p.liked); lk.setAttribute("aria-pressed", p.liked); lk.innerHTML = (p.liked ? IC.heartOn : IC.heart) + `<b>${p.likes}</b>`; }
       const cm = el.querySelector(".ab4[data-cmt]"); if (cm) cm.innerHTML = IC.cmt + `<b>${p.comments}</b>`;
-      const sv = el.querySelector("[data-save]"); if (sv) { sv.classList.toggle("on", p.saved); sv.setAttribute("aria-pressed", p.saved); sv.setAttribute("aria-label", p.saved ? "Сохранено" : "Сохранить"); sv.innerHTML = (p.saved ? IC.saveOn : IC.save) + "<b>&nbsp;</b>"; }
+      const sv = el.querySelector("[data-save]"); if (sv) { sv.classList.toggle("on", p.saved); sv.setAttribute("aria-pressed", p.saved); sv.setAttribute("aria-label", p.saved ? "Сохранено" : "Сохранить"); sv.innerHTML = p.saved ? IC.saveOn : IC.save; }
       const mb = el.querySelector(".meet-bar"); if (mb && p.event) mb.outerHTML = meetBar(p);
     });
     const pb = document.querySelector("#pdBody > [data-cmt]");
@@ -196,16 +212,16 @@
     const mine = user && user.id === p.user_id;
     const rows = [];
     if (mine) {
-      rows.push(`<button class="opt-row" data-m="edit">✏️ Редактировать<span>›</span></button>`);
-      rows.push(`<button class="opt-row" data-m="close">${p.status === "closed" ? "↩ Снова актуально" : "✅ Отметить неактуальным"}<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="edit">Редактировать<span>›</span></button>`);
+      rows.push(`<button class="opt-row" data-m="close">${p.status === "closed" ? "Снова актуально" : "Отметить неактуальным"}<span></span></button>`);
     }
-    rows.push(`<button class="opt-row" data-m="link">🔗 Скопировать ссылку<span></span></button>`);
-    rows.push(`<button class="opt-row" data-m="share">↗ Поделиться<span></span></button>`);
+    rows.push(`<button class="opt-row" data-m="link">Скопировать ссылку<span></span></button>`);
+    rows.push(`<button class="opt-row" data-m="share">Поделиться<span></span></button>`);
     if (!mine) {
-      rows.push(`<button class="opt-row" data-m="hide">🙈 Скрыть из моей ленты<span></span></button>`);
-      rows.push(`<button class="opt-row" data-m="report">⚑ Пожаловаться<span>›</span></button>`);
-      rows.push(`<button class="opt-row" data-m="block" style="color:#ff8a95">🚫 Заблокировать ${esc(p.author.name)}<span></span></button>`);
-    } else rows.push(`<button class="opt-row" data-m="del" style="color:#ff8a95">🗑 Удалить<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="hide">Скрыть из моей ленты<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="report">Пожаловаться<span>›</span></button>`);
+      rows.push(`<button class="opt-row" data-m="block" style="color:#ff8a95">Заблокировать ${esc(p.author.name)}<span></span></button>`);
+    } else rows.push(`<button class="opt-row" data-m="del" style="color:#ff8a95">Удалить публикацию<span></span></button>`);
     openSheet("Публикация", rows.join(""));
     $("bsList").onclick = async (e) => {
       const b = e.target.closest("[data-m]"); if (!b) return; const m = b.dataset.m;
@@ -315,7 +331,7 @@
   const PAGE = 12;
   const F = { ids: new Set(), next: null, done: false, loading: false, seq: 0, newest: null };
   // SEC-06: кэш ленты привязан к аккаунту (или гостю) и версии; при выходе и смене аккаунта стирается
-  const feedKey = () => `near_feed_v12_${user ? user.id.slice(0, 12) : "guest"}_${R}_${feedCat}_${FS.sort}_${FS.period || "all"}_${FS.friends ? 1 : 0}_${pos.lat.toFixed(2)}_${pos.lng.toFixed(2)}`;
+  const feedKey = () => `near_feed_v12_${N.env || api.mode}_${user ? user.id.slice(0, 12) : "guest"}_${R}_${feedCat}_${FS.sort}_${FS.period || "all"}_${FS.friends ? 1 : 0}_${pos.lat.toFixed(2)}_${pos.lng.toFixed(2)}`;
   let feedCachedAt = 0;
   function saveFeedCache() {
     if (api.mode === "local") return; // в демо фото хранятся внутри данных — кэш не нужен
@@ -343,7 +359,7 @@
   const feedArgs = () => ({ lat: pos.lat, lng: pos.lng, radius: R, category: catFilter(feedCat), sort: FS.sort, period: FS.period, friends: FS.friends && !!user });
   function loadFeedPrefs() {
     const f = prefs.feed || {};
-    FS.sort = ["new", "near", "top"].includes(f.sort) ? f.sort : "new"; FS.period = ["today", "week"].includes(f.period) ? f.period : null; FS.friends = !!f.friends;
+    FS.sort = ["new", "near", "top"].includes(f.sort) ? f.sort : "new"; FS.period = ["today", "week"].includes(f.period) ? f.period : null; FS.friends = false; // v15: друзей нет
     if ([500, 1000, 3000, 5000, 10000].includes(f.r)) setRadius(f.r);
     if (f.cat && CHIPS.some(([k]) => k === f.cat)) { feedCat = f.cat; $("cats").innerHTML = chipsHtml(feedCat); }
     renderSortBar();
@@ -362,8 +378,6 @@
   function filterSheet() {
     const per = [[null, "Все время"], ["today", "Сегодня"], ["week", "Неделя"]];
     openSheet("Фильтры", `<div class="lbl">Период</div><div class="rad-ch wide" id="fPer">${per.map(([k, t]) => `<button data-per="${k || ""}" class="${FS.period === k ? "on" : ""}">${t}</button>`).join("")}</div>
-      <div class="lbl mt12">Кто публикует</div><div class="rad-ch wide" id="fWho"><button data-who="0" class="${FS.friends ? "" : "on"}">Все</button><button data-who="1" class="${FS.friends ? "on" : ""}">Только друзья</button></div>
-      ${user ? "" : '<div class="s-note">"Только друзья" работает после входа.</div>'}
       <div class="sheet-btns mt12"><button class="btn btn-ghost" id="fReset">Сбросить</button><button class="btn btn-main" id="fApply">Применить</button></div>`);
     let per0 = FS.period, who = FS.friends;
     qa("#fPer [data-per]").forEach((b) => (b.onclick = () => { per0 = b.dataset.per || null; qa("#fPer button").forEach((x) => x.classList.toggle("on", x === b)); }));
@@ -399,7 +413,7 @@
       if (seq !== F.seq) return;
       const shown = feedPosts.slice();
       F.ids = new Set(); feedPosts = []; F.newest = null; addPosts(r.posts); F.next = r.next; F.done = r.done;
-      renderFeed(); saveFeedCache(); staleNote(false);
+      F.loading = false; renderFeed(); saveFeedCache(); staleNote(false);
       invalidateGone(shown, r.posts);
       Obs.track("feed_loaded", { ms: Math.round(performance.now() - t0), count: r.posts.length, radius: R, sort: FS.sort });
     } catch (e) {

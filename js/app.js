@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 /* ===== 00-core.js ===== */
-  const CFG = window.NEAR_CONFIG || {};
+const CFG = window.NEAR_CONFIG || {};
   const APP_VERSION = "14.9";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
@@ -83,7 +83,7 @@
   window.addEventListener("error", (e) => Obs.error("js", e.error || { message: e.message }));
   window.addEventListener("unhandledrejection", (e) => Obs.error("promise", e.reason || {}));
 
-  /* ---------- SEC-06: локальный кэш привязан к аккаунту и стирается при выходе ---------- */
+  /* ---------- SEC-06: локальный кэш разделен по среде и аккаунту ---------- */
   const Cache = {
     // uid — чей кэш стереть (по умолчанию все ленты и черновики)
     wipe(uid) {
@@ -117,7 +117,11 @@
   const cache = new Map();
   const remember = (list) => { list.forEach((p) => cache.set(p.id, p)); return list; };
   const D = (p) => N.dist(pos, p);
-  const CHIPS = [["all", "🔥 Все"], ["incident", "🚨 Происшествия"], ["event", "🎉 События"], ["deal", "🏷️ Акции"], ["lostfound", "🔎 Потери и находки"], ["meetup", "⚽ Встречи"], ["ad", "📢 Объявления"], ["talk", "💬 Обсуждения"]];
+  // v15: во встрече организатор входит в общее число участников. Сервер хранит лимит без организатора
+  // (проверка мест при вступлении), поэтому для показа добавляем 1
+  const meetCount = (e) => (e ? e.members || 0 : 0) + 1;
+  const meetTotal = (e) => (e && e.capacity ? e.capacity + 1 : null);
+  const CHIPS = [["all", "Все"], ["incident", "Важное"], ["event", "События"], ["deal", "Акции"], ["lostfound", "Потери"], ["meetup", "Встречи"], ["ad", "Объявления"], ["talk", "Обсуждения"]];
   const catFilter = (c) => (c === "all" ? null : c === "lostfound" ? ["lost", "found"] : c);
   const DISTRICTS = [
     ["Алмалинский", 43.2530, 76.9100], ["Бостандыкский", 43.2150, 76.9050], ["Медеуский", 43.2400, 76.9700], ["Ауэзовский", 43.2300, 76.8400],
@@ -126,19 +130,22 @@
 
   /* ---------- navigation ---------- */
   let hist = [];
-  const TABS = ["v-feed", "v-map", "v-disc", "v-create", "v-chats", "v-prof"];
+  const TABS = ["v-feed", "v-map", "v-create", "v-chats", "v-prof"];
   const cur = () => { const v = document.querySelector(".view.on:not(#v-auth)"); return v ? v.id : "v-feed"; };
   function go(id, push = true) {
     const c = cur();
-    if (c === id) return;
+    // v15: повторное нажатие на "Лента" — наверх и обновить
+    if (c === id) { if (id === "v-feed" && typeof refreshNew === "function") { $(id).scrollTop = 0; refreshNew(); } return; }
     if (push) hist.push(c);
     qa(".view").forEach((v) => { if (v.id !== "v-auth") v.classList.remove("on", "nav-fwd", "nav-back", "nav-tab"); });
     // анимация перехода: вперед — справа, назад — слева, вкладки — плавно
     const anim = push ? "nav-fwd" : TABS.includes(id) && TABS.includes(c) ? (TABS.indexOf(id) > TABS.indexOf(c) ? "nav-tab r" : "nav-tab l") : "nav-back";
     $(id).classList.remove("r", "l"); $(id).classList.add("on", ...anim.split(" "));
     $(id).scrollTop = 0;
-    document.body.classList.toggle("picking", id === "sv-pick"); document.body.classList.toggle("in-conv", id === "sv-conv");
-    if (id !== "sv-conv") { convId = null; Conv.unsub(); stopRec(true); }
+    document.body.classList.toggle("picking", id === "sv-pick"); document.body.classList.toggle("creating", id === "v-create"); document.body.classList.toggle("in-post", id === "sv-post"); document.body.classList.toggle("in-conv", id === "sv-conv");
+    // чат открыт на экране переписки или во вкладке "Общий чат" — иначе отписываемся
+    if (id !== "sv-conv" && !(id === "v-chats" && chTab === "general")) { convId = null; Conv.unsub(); stopRec(true); }
+    document.body.classList.toggle("in-chats", id === "v-chats");
     const tab = TABS.includes(id) ? id : null;
     if (tab) qa(".tb,.tb-plus").forEach((x) => x.classList.toggle("on", x.dataset.v === tab));
     onEnter(id);
@@ -216,17 +223,9 @@
   const onbLang = () => (I18N.lang === "kz" ? "kz" : "ru");
   // без анимации: системная настройка "уменьшить движение" или режим экономии трафика
   const onbStatic = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches || !!(navigator.connection && navigator.connection.saveData); } catch (e) { return false; } };
-  // при первом запуске — небольшая карточка в ленте; видео грузится только по нажатию
+  // v15: карточку "Как работает NEAR" в ленту больше не вставляем — видео открывается из "Настройки → Как работает NEAR"
   function maybeOnboard(force) {
-    if (force) return playOnboarding();
-    if (onbDone() || $("onbCard")) return;
-    const L = onbLang(), c = document.createElement("div"); c.className = "onb-card"; c.id = "onbCard";
-    c.innerHTML = `<button type="button" class="onb-th" id="onbPlay" aria-label="Смотреть 12 секунд"><img src="media/onb-${L}-2.jpg" alt="" loading="lazy" decoding="async"><span>▶</span></button>
-      <div class="onb-tx"><b>Как работает NEAR</b><span>Что происходит рядом — за 12 секунд</span><button type="button" class="btn btn-main" id="onbPlay2">Смотреть 12 секунд</button></div>
-      <button type="button" class="x" id="onbClose" aria-label="Закрыть">✕</button>`;
-    $("posts").before(c);
-    $("onbPlay").onclick = $("onbPlay2").onclick = () => playOnboarding();
-    $("onbClose").onclick = () => { onbMark(); Obs.track("onboarding_skip", { source: "card" }); c.remove(); };
+    if (force) playOnboarding();
   }
   function playOnboarding() {
     if ($("onb")) return;
@@ -384,7 +383,7 @@
     const r = (k, ico, t, sub) => `<div class="srow"><span class="si">${ico}</span><span class="st2"><b>${t}</b>${sub ? `<small>${sub}</small>` : ""}</span>${tg(k, p[k])}</div>`;
     return `<div class="sgrp" id="pushGrp"><div class="sg-t">Push-уведомления на телефон</div>${state}
       ${Push.supported ? `<div class="srow"><span class="si">🔔</span><span class="st2"><b>Присылать уведомления</b><small>${on ? "включены на этом устройстве" : "даже когда NEAR закрыт"}</small></span><span class="tg${on ? " on" : ""}" id="pushMain"></span></div>` : ""}
-      ${on ? r("msg", "✉️", "Личные сообщения") + r("comment", "💬", "Комментарии и ответы") + r("like", "❤️", "Лайки") + r("friend", "🤝", "Заявки в друзья")
+      ${on ? r("msg", "✉️", "Сообщения в чатах") + r("comment", "💬", "Комментарии и ответы") + r("like", "❤️", "Лайки")
         + r("near", "🚨", "Происшествия и SOS рядом", "по вашему местоположению")
         + (p.near ? `<div class="srow"><span class="si"></span><span class="st2"><b>Радиус</b></span><span class="rad-ch">${[1, 3, 5, 10].map((k) => `<button data-prad="${k}" class="${+p.radius === k ? "on" : ""}">${k} км</button>`).join("")}</span></div>` : "")
         + r("quiet", "🌙", "Тихие часы 23:00–08:00", "по времени Алматы, без уведомлений ночью")
@@ -490,18 +489,19 @@
   $("guestBtn").onclick = () => { hideAuth(); guestBar(); };
 
   $("f-login").onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target, fd = new FormData(f);
+    e.preventDefault(); if (loginBusy || signupBusy) return; const f = e.target, fd = new FormData(f);
     if (!fd.get("email") || !fd.get("password")) return formErr(f, "Введите никнейм или почту и пароль");
+    loginBusy = true;
     try {
       await busy(f.querySelector("[type=submit]"), async () => api.signIn({ login: fd.get("email"), password: fd.get("password"), captchaToken: await Cap.token(capOf(f)) }));
       user = api.user(); await afterLogin();
     }
     catch (err) { if (/не подтверждена/.test(err.message)) { showSent(String(fd.get("email")).trim(), false); return; } formErr(f, err.message); if (err.captcha) Cap.mount(capOf(f)); }
-    finally { Cap.reset(capOf(f)); }
+    finally { loginBusy = false; Cap.reset(capOf(f)); }
   };
   qa("[data-guest]").forEach((b) => (b.onclick = () => { hideAuth(); guestBar(); }));
   /* ---------- регистрация: никнейм, почта, пароль, правила (имя и пол не нужны) ---------- */
-  const SU = $("f-signup"); let suStep = 1, suAvatar = null, pendingEmail = "", nickT = null;
+  const SU = $("f-signup"); let signupBusy = false, loginBusy = false; let suStep = 1, suAvatar = null, pendingEmail = "", nickT = null;
   const distOpts = (sel) => `<option value="">Не указывать</option>` + DISTRICTS.map(([n]) => `<option${n === sel ? " selected" : ""}>${n}</option>`).join("");
   $("suDistrict").innerHTML = distOpts(""); $("cpDistrict").innerHTML = distOpts("");
   function pwScore(pw) { let n = 0; if (pw.length >= 8) n++; if (/\d/.test(pw) && /\p{L}/u.test(pw)) n++; if (/\p{Lu}/u.test(pw) && /\p{Ll}/u.test(pw)) n++; if (/[^\w\s]/.test(pw) || pw.length >= 12) n++; return pw.length < 8 ? Math.min(n, 1) : Math.max(n, 1); }
@@ -536,18 +536,19 @@
     return "";
   }
   async function suCreate(btn) {
+    if (signupBusy || loginBusy) return;
     const er = suCheck(); if (er) return formErr(SU, er);
+    signupBusy = true;
     try {
       const r = await busy(btn, async () => api.signUp({ nickname: SU.nickname.value.trim(), email: SU.email.value.trim(), password: SU.password.value, captchaToken: await Cap.token(capOf(SU)) }));
       Obs.track("signup");
       if (r.needsConfirm) { showSent(SU.email.value.trim(), true); resetSignup(); return; }
       user = api.user();
-      const g = await Shield.gate(); if (g !== "active") return;
-      suGo(2);   // необязательный шаг: фото и район
-    } catch (err) { formErr(SU, err.message); } finally { Cap.reset(capOf(SU)); }
+      await afterLogin(true);
+    } catch (err) { formErr(SU, err.message); } finally { signupBusy = false; Cap.reset(capOf(SU)); }
   }
   SU.addEventListener("click", (e) => {
-    const nx = e.target.closest("[data-next]"); if (nx) return suCreate(nx);
+    const nx = e.target.closest("[data-next]"); if (nx) { e.preventDefault(); return suCreate(nx); }
     if (e.target.closest("[data-prev]")) return suGo(1);
     if (e.target.closest("[data-skip]")) { resetSignup(); afterLogin(true); }
   });
@@ -556,6 +557,7 @@
   $("suAva").onchange = (e) => { const f = e.target.files[0]; if (!f) return; try { N.validateFile(f); } catch (er) { return toast(er.message); } suAvatar = f; $("suAvaPrev").style.backgroundImage = `url(${URL.createObjectURL(f)})`; $("suAvaPrev").textContent = ""; $("suAvaBox").querySelector("b").textContent = "Фото выбрано"; };
   SU.onsubmit = async (e) => {
     e.preventDefault();
+    if (suStep === 1) return suCreate(SU.querySelector("[data-next]"));
     const insta = SU.instagram.value.trim();
     try { if (suAvatar || insta || SU.district.value) user = await busy(SU.querySelector("[type=submit]"), () => api.updateProfile({ avatarFile: suAvatar || undefined, instagram: insta || undefined, district: SU.district.value || null })); }
     catch (er) { toast(er.message); }
@@ -563,20 +565,22 @@
   };
   function resetSignup() { SU.reset(); suGo(1); $("nickHint").className = "hint"; $("nickHint").textContent = "3–20 символов: латинские буквы, цифры, точка и _"; suAvatar = null; $("suAvaPrev").style.backgroundImage = ""; $("suAvaPrev").textContent = "📷"; $("suAvaBox").querySelector("b").textContent = "Добавить фото"; qa("[data-gender]").forEach((g) => { delete g.dataset.val; qa("[data-g]", g).forEach((x) => x.classList.remove("on")); }); suGo(1); SU.password.oninput(); }
   /* ---------- подтверждение почты ---------- */
-  let resendT = 0;
+  let resendT = 0, resendInterval = null, resendBusy = false;
   function showSent(email, fresh) {
     pendingEmail = email;
-    $("sentText").innerHTML = (fresh ? "Аккаунт создан! " : "Почта еще не подтверждена. ") + `Мы отправили письмо на <b>${esc(email)}</b>. Откройте его и нажмите "Подтвердить", вы войдете автоматически.`;
+    $("sentText").innerHTML = `Проверьте почту <b>${esc(email)}</b>. Если регистрация доступна, придет письмо с подтверждением. Если аккаунт уже существует, войдите или восстановите пароль. Проверьте также папку «Спам».`;
     showAuth("sent"); if (fresh) startResendTimer();
   }
   function startResendTimer() {
-    resendT = 60; const b = $("resendBtn"); b.disabled = true;
-    const t = setInterval(() => { resendT--; b.textContent = resendT > 0 ? `Отправить еще раз через ${resendT} с` : "Отправить письмо еще раз"; if (resendT <= 0) { clearInterval(t); b.disabled = false; } }, 1000);
+    clearInterval(resendInterval); resendT = 60; const b = $("resendBtn"); b.disabled = true;
+    resendInterval = setInterval(() => { resendT--; b.textContent = resendT > 0 ? `Отправить еще раз через ${resendT} с` : "Отправить письмо еще раз"; if (resendT <= 0) { clearInterval(resendInterval); b.disabled = false; } }, 1000);
     b.textContent = `Отправить еще раз через ${resendT} с`;
   }
   $("resendBtn").onclick = async () => {
+    if (resendBusy || resendT > 0) return;
     if (!pendingEmail) return showAuth("login");
-    try { await api.resendConfirm(pendingEmail, await Cap.token(capOf($("f-sent")))); toast("📬 Письмо отправлено еще раз"); startResendTimer(); } catch (er) { toast(er.message); } finally { Cap.reset(capOf($("f-sent"))); }
+    resendBusy = true;
+    try { await api.resendConfirm(pendingEmail, await Cap.token(capOf($("f-sent")))); toast("📬 Письмо отправлено еще раз"); startResendTimer(); } catch (er) { toast(er.message); } finally { resendBusy = false; Cap.reset(capOf($("f-sent"))); }
   };
   /* ---------- Google ---------- */
   qa("[data-google]").forEach((b) => (b.onclick = async () => {
@@ -881,7 +885,7 @@
   });
 
 /* ===== 20-location.js ===== */
-  /* =====================================================
+/* =====================================================
      LOCATION
      ===================================================== */
   function getGeo(highAcc = false) {
@@ -909,11 +913,15 @@
   $("locBtn").onclick = async () => {
     let places = []; try { places = user ? await api.placesList() : []; } catch (e) {}
     const cur = $("locName").textContent;
-    openSheet("Где смотреть?", `<button class="opt-row${pos.src === "gps" ? " on" : ""}" data-loc="me">📍 Мое местоположение<span>${pos.src === "gps" ? "✓" : ""}</span></button>`
+    openSheet("Где смотреть?", `<div class="lbl">Радиус</div><div class="rad-ch wide" id="lsRad">${[500, 1000, 3000, 5000, 10000].map((r) => `<button data-r="${r}" class="${R === r ? "on" : ""}">${fmtDist(r)}</button>`).join("")}</div>
+      <div class="lbl mt8">Сначала показывать</div><div class="rad-ch wide" id="lsSort">${[["new", "Новое"], ["near", "Ближе"], ["top", "Популярное"]].map(([k, t]) => `<button data-sort="${k}" class="${FS.sort === k ? "on" : ""}">${t}</button>`).join("")}</div>
+      <div class="lbl mt8">Место</div><button class="opt-row${pos.src === "gps" ? " on" : ""}" data-loc="me">📍 Мое местоположение<span>${pos.src === "gps" ? "✓" : ""}</span></button>`
       + (places.length ? '<div class="lbl mt8">Избранные места</div>' + places.map((p) => `<button class="opt-row${pos.src === "place" && pos.pid === p.id ? " on" : ""}" data-place="${p.id}"><span class="pl-n">⭐ <span translate="no">${esc(p.name)}</span> · ${fmtDist(p.radius)}${p.notify ? " · 🔔" : ""}</span><span>${pos.src === "place" && pos.pid === p.id ? "✓" : ""}</span></button>`).join("") : "")
       + (user ? `<button class="opt-row" data-addplace>＋ Сохранить ${pos.src === "city" ? "центр" : "это место"} в избранное<span>›</span></button>` : "")
       + '<div class="lbl mt8">Районы</div>'
       + DISTRICTS.map((d) => `<button class="opt-row${cur === d[0] ? " on" : ""}" data-loc="${d[0]}">${d[0]} район<span>${cur === d[0] ? "✓" : ""}</span></button>`).join(""));
+    qa("#lsRad [data-r]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); setRadius(+b.dataset.r); saveFeedPrefs(); Obs.track("filter_changed", { radius: R }); feedDirty = true; loadFeed(); }));
+    qa("#lsSort [data-sort]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); if (FS.sort === b.dataset.sort) return; FS.sort = b.dataset.sort; renderSortBar(); saveFeedPrefs(); Obs.track("filter_changed", { sort: FS.sort }); loadFeed(); }));
     const apply = (name) => { $("locName").textContent = name; wide = null; feedDirty = true; loadFeed(); drawMe(); fitRadius(); geoBanner(); toast("📍 " + name); };
     qa("[data-loc]", $("bsList")).forEach((b) => (b.onclick = async () => {
       closeSheet();
@@ -950,11 +958,27 @@
   }
 
 /* ===== 30-feed.js ===== */
-  /* =====================================================
+/* =====================================================
      FEED
      ===================================================== */
   let feedDirty = false;
-  function chipsHtml(active) { return CHIPS.map(([k, n]) => `<button class="chip${k === active ? " on" : ""}" data-c="${k}">${n}</button>`).join(""); }
+  // v15: иконки категорий (линейные, цвет берется из CATS)
+  const CAT_IC = {
+    incident: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+    event: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+    deal: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/></svg>',
+    lost: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    found: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>',
+    meetup: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
+    ad: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></svg>',
+    talk: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    sos: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/></svg>'
+  };
+  const CHIP_CAT = { lostfound: "lost" };
+  function chipsHtml(active) {
+    return CHIPS.map(([k, n]) => { const ck = CHIP_CAT[k] || k, c = CATS[ck];
+      return `<button class="chip${k === active ? " on" : ""}" data-c="${k}"${c ? ` style="--c:${c.c}"` : ""}>${c ? CAT_IC[ck] || "" : ""}${n}</button>`; }).join("");
+  }
   $("cats").innerHTML = chipsHtml("all");
   $("cats").onclick = (e) => { const b = e.target.closest("[data-c]"); if (!b) return; feedCat = b.dataset.c; $("cats").innerHTML = chipsHtml(feedCat); saveFeedPrefs(); Obs.track("filter_changed", { category: feedCat }); loadFeed(); };
   $("radius").onclick = (e) => { const b = e.target.closest("[data-r]"); if (!b) return; setRadius(+b.dataset.r); saveFeedPrefs(); Obs.track("filter_changed", { radius: R }); loadFeed(); };
@@ -1014,8 +1038,7 @@
     if (p.status === "draft") return '<span class="nst">✎ Черновик</span>';
     if (expired(p)) return '<span class="nst done">⏱ Срок истек</span>';
     if (p.is_sos) return '<span class="nst red">🆘 SOS</span>';
-    const h = (Date.now() - new Date(p.created_at)) / 3600e3;
-    return h < 24 ? '<span class="nst live">● Актуально</span>' : "";
+    return ""; // v15: метку "Актуально" не показываем — свежесть видна по времени
   }
   function meetBar(p) {
     if (!p.event) return "";
@@ -1025,25 +1048,26 @@
     const btn = closed ? `<span class="mb-st">${e.status === "cancelled" ? "Отменена" : "Завершена"}</span>`
       : started ? (p.category === "meetup" ? `<button class="mb-go ghost" data-meet="${p.id}">Участники</button>` : "")
       : `<button class="mb-go${e.joined ? " on" : ""}" data-join="${p.id}"${full ? " disabled" : ""}>${e.joined ? "✓ Вы идете" : full ? "Мест нет" : p.category === "meetup" ? "Вступить" : "Иду"}</button>`;
-    return `<div class="meet-bar"><div class="mb-i">${mc ? `<b>${mc.e} ${mc.n}</b>` : ""}<span>🗓 ${fmtWhen(e.starts_at)}</span><span>👥 <b class="mb-n">${e.members}${e.capacity ? "/" + e.capacity : ""}</b></span></div>${btn}</div>`;
+    return `<div class="meet-bar"><div class="mb-i">${mc ? `<b>${mc.e} ${mc.n}</b>` : ""}<span>🗓 ${fmtWhen(e.starts_at)}</span><span>👥 <b class="mb-n">${p.category === "meetup" ? meetCount(e) + (e.capacity ? "/" + meetTotal(e) : "") : e.members + (e.capacity ? "/" + e.capacity : "")}</b></span></div>${btn}</div>`;
   }
   function card(p) {
     const c = CATS[p.category] || CATS.talk, closed = p.status === "closed", long = p.text.length > LONG_TEXT || (p.text.match(/\n/g) || []).length > 4;
     const catName = p.category === "meetup" ? "Встреча" : c.n;
+    const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
     return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
-        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><span>${timeAgo(p.created_at)}${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}</span></div>
+        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><span>${timeAgo(p.created_at)} · <button class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}${statusChip(p)}</span></div>
+        ${tag}
         <button class="pmenu" data-pmenu="${p.id}" aria-label="Меню публикации">${IC.more}</button></header>
-      <div class="post-place"><span class="cat" style="--c:${c.c}">${p.is_sos ? "🆘 SOS" : c.e + " " + catName}</span><button data-onmap="${p.id}">📍 ${fmtDist(D(p))} от вас</button>${statusChip(p)}</div>
+      <div class="post-body">
       <div class="post-d${long ? " clamp" : ""}" translate="no">${esc(p.text)}</div>${long ? '<button class="more-t" data-moretext>Показать полностью</button>' : ""}
       ${galleryHtml(p)}
       ${meetBar(p)}
       <div class="acts4"><button class="ab4 lk${p.liked ? " on" : ""}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится, ${p.likes}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes}</b></button>
         <button class="ab4" data-cmt="${p.id}" aria-label="Комментарии, ${p.comments}">${IC.cmt}<b>${p.comments}</b></button>
-        <button class="ab4 sh" data-share="${p.id}" aria-label="Поделиться">${IC.share}<b>&nbsp;</b></button>
-        <button class="ab4 sv${p.saved ? " on" : ""}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? IC.saveOn : IC.save}<b>&nbsp;</b></button></div>
-      ${p.comments ? `<button class="cmt-prev" data-cmt="${p.id}">Посмотреть все ${p.comments} ${plural(p.comments, "комментарий", "комментария", "комментариев")}</button>` : ""}
-      <button class="cmt-quick" data-cmt="${p.id}" aria-label="Написать комментарий">${user ? ava(user) : ""}<span>Написать комментарий...</span></button>
+        <button class="ab4 sh" data-share="${p.id}" aria-label="Поделиться">${IC.share}</button>
+        <button class="ab4 sv${p.saved ? " on" : ""}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? IC.saveOn : IC.save}</button></div>
+      </div>
     </article>`;
   }
   // обновление счетчиков без перерисовки (галерея и видео не сбрасываются)
@@ -1051,7 +1075,7 @@
     qa(`.post[data-post="${p.id}"]`).forEach((el) => {
       const lk = el.querySelector("[data-like]"); if (lk) { lk.classList.toggle("on", p.liked); lk.setAttribute("aria-pressed", p.liked); lk.innerHTML = (p.liked ? IC.heartOn : IC.heart) + `<b>${p.likes}</b>`; }
       const cm = el.querySelector(".ab4[data-cmt]"); if (cm) cm.innerHTML = IC.cmt + `<b>${p.comments}</b>`;
-      const sv = el.querySelector("[data-save]"); if (sv) { sv.classList.toggle("on", p.saved); sv.setAttribute("aria-pressed", p.saved); sv.setAttribute("aria-label", p.saved ? "Сохранено" : "Сохранить"); sv.innerHTML = (p.saved ? IC.saveOn : IC.save) + "<b>&nbsp;</b>"; }
+      const sv = el.querySelector("[data-save]"); if (sv) { sv.classList.toggle("on", p.saved); sv.setAttribute("aria-pressed", p.saved); sv.setAttribute("aria-label", p.saved ? "Сохранено" : "Сохранить"); sv.innerHTML = p.saved ? IC.saveOn : IC.save; }
       const mb = el.querySelector(".meet-bar"); if (mb && p.event) mb.outerHTML = meetBar(p);
     });
     const pb = document.querySelector("#pdBody > [data-cmt]");
@@ -1148,16 +1172,16 @@
     const mine = user && user.id === p.user_id;
     const rows = [];
     if (mine) {
-      rows.push(`<button class="opt-row" data-m="edit">✏️ Редактировать<span>›</span></button>`);
-      rows.push(`<button class="opt-row" data-m="close">${p.status === "closed" ? "↩ Снова актуально" : "✅ Отметить неактуальным"}<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="edit">Редактировать<span>›</span></button>`);
+      rows.push(`<button class="opt-row" data-m="close">${p.status === "closed" ? "Снова актуально" : "Отметить неактуальным"}<span></span></button>`);
     }
-    rows.push(`<button class="opt-row" data-m="link">🔗 Скопировать ссылку<span></span></button>`);
-    rows.push(`<button class="opt-row" data-m="share">↗ Поделиться<span></span></button>`);
+    rows.push(`<button class="opt-row" data-m="link">Скопировать ссылку<span></span></button>`);
+    rows.push(`<button class="opt-row" data-m="share">Поделиться<span></span></button>`);
     if (!mine) {
-      rows.push(`<button class="opt-row" data-m="hide">🙈 Скрыть из моей ленты<span></span></button>`);
-      rows.push(`<button class="opt-row" data-m="report">⚑ Пожаловаться<span>›</span></button>`);
-      rows.push(`<button class="opt-row" data-m="block" style="color:#ff8a95">🚫 Заблокировать ${esc(p.author.name)}<span></span></button>`);
-    } else rows.push(`<button class="opt-row" data-m="del" style="color:#ff8a95">🗑 Удалить<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="hide">Скрыть из моей ленты<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="report">Пожаловаться<span>›</span></button>`);
+      rows.push(`<button class="opt-row" data-m="block" style="color:#ff8a95">Заблокировать ${esc(p.author.name)}<span></span></button>`);
+    } else rows.push(`<button class="opt-row" data-m="del" style="color:#ff8a95">Удалить публикацию<span></span></button>`);
     openSheet("Публикация", rows.join(""));
     $("bsList").onclick = async (e) => {
       const b = e.target.closest("[data-m]"); if (!b) return; const m = b.dataset.m;
@@ -1267,7 +1291,7 @@
   const PAGE = 12;
   const F = { ids: new Set(), next: null, done: false, loading: false, seq: 0, newest: null };
   // SEC-06: кэш ленты привязан к аккаунту (или гостю) и версии; при выходе и смене аккаунта стирается
-  const feedKey = () => `near_feed_v12_${user ? user.id.slice(0, 12) : "guest"}_${R}_${feedCat}_${FS.sort}_${FS.period || "all"}_${FS.friends ? 1 : 0}_${pos.lat.toFixed(2)}_${pos.lng.toFixed(2)}`;
+  const feedKey = () => `near_feed_v12_${N.env || api.mode}_${user ? user.id.slice(0, 12) : "guest"}_${R}_${feedCat}_${FS.sort}_${FS.period || "all"}_${FS.friends ? 1 : 0}_${pos.lat.toFixed(2)}_${pos.lng.toFixed(2)}`;
   let feedCachedAt = 0;
   function saveFeedCache() {
     if (api.mode === "local") return; // в демо фото хранятся внутри данных — кэш не нужен
@@ -1295,7 +1319,7 @@
   const feedArgs = () => ({ lat: pos.lat, lng: pos.lng, radius: R, category: catFilter(feedCat), sort: FS.sort, period: FS.period, friends: FS.friends && !!user });
   function loadFeedPrefs() {
     const f = prefs.feed || {};
-    FS.sort = ["new", "near", "top"].includes(f.sort) ? f.sort : "new"; FS.period = ["today", "week"].includes(f.period) ? f.period : null; FS.friends = !!f.friends;
+    FS.sort = ["new", "near", "top"].includes(f.sort) ? f.sort : "new"; FS.period = ["today", "week"].includes(f.period) ? f.period : null; FS.friends = false; // v15: друзей нет
     if ([500, 1000, 3000, 5000, 10000].includes(f.r)) setRadius(f.r);
     if (f.cat && CHIPS.some(([k]) => k === f.cat)) { feedCat = f.cat; $("cats").innerHTML = chipsHtml(feedCat); }
     renderSortBar();
@@ -1314,8 +1338,6 @@
   function filterSheet() {
     const per = [[null, "Все время"], ["today", "Сегодня"], ["week", "Неделя"]];
     openSheet("Фильтры", `<div class="lbl">Период</div><div class="rad-ch wide" id="fPer">${per.map(([k, t]) => `<button data-per="${k || ""}" class="${FS.period === k ? "on" : ""}">${t}</button>`).join("")}</div>
-      <div class="lbl mt12">Кто публикует</div><div class="rad-ch wide" id="fWho"><button data-who="0" class="${FS.friends ? "" : "on"}">Все</button><button data-who="1" class="${FS.friends ? "on" : ""}">Только друзья</button></div>
-      ${user ? "" : '<div class="s-note">"Только друзья" работает после входа.</div>'}
       <div class="sheet-btns mt12"><button class="btn btn-ghost" id="fReset">Сбросить</button><button class="btn btn-main" id="fApply">Применить</button></div>`);
     let per0 = FS.period, who = FS.friends;
     qa("#fPer [data-per]").forEach((b) => (b.onclick = () => { per0 = b.dataset.per || null; qa("#fPer button").forEach((x) => x.classList.toggle("on", x === b)); }));
@@ -1351,7 +1373,7 @@
       if (seq !== F.seq) return;
       const shown = feedPosts.slice();
       F.ids = new Set(); feedPosts = []; F.newest = null; addPosts(r.posts); F.next = r.next; F.done = r.done;
-      renderFeed(); saveFeedCache(); staleNote(false);
+      F.loading = false; renderFeed(); saveFeedCache(); staleNote(false);
       invalidateGone(shown, r.posts);
       Obs.track("feed_loaded", { ms: Math.round(performance.now() - t0), count: r.posts.length, radius: R, sort: FS.sort });
     } catch (e) {
@@ -1702,7 +1724,7 @@
   }
 
 /* ===== 40-post.js ===== */
-  /* =====================================================
+/* =====================================================
      POST DETAIL
      ===================================================== */
   let openPostId = null;
@@ -1717,36 +1739,89 @@
       if (focusComment) openComments(id);
     } catch (e) { $("pdBody").innerHTML = `<div class="empty"><b>Не открылось</b>${esc(e.message)}</div>`; }
   }
+  /* =====================================================
+     экран публикации: заголовок, описание, параметры, место, медиа, действия, комментарии
+     ===================================================== */
+  const PD_IC = { pin: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>', share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>', send: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>', edit: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>', undo: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>', cmt: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' };
+  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место встречи", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район обсуждения" };
+  let pdComments = [], pdReply = null;
   function renderDetail(p) {
-    const c = CATS[p.category] || CATS.talk, mine = user && user.id === p.user_id, closed = p.status === "closed";
-    $("pdSub").textContent = c.e + " " + c.n + " · " + fmtDist(D(p)) + " от вас";
-    const ev = p.event ? `<div class="ev-box"><b>🗓 ${fmtWhen(p.event.starts_at)}</b><div class="muted" style="font-size:12px;margin-top:3px">Участников: ${p.event.members}${p.event.capacity ? " из " + p.event.capacity : ""}</div>
-      <div class="row">${closed ? "" : `<button class="btn ${p.event.joined ? "btn-ghost" : "btn-main"}" data-join="${p.id}">${p.event.joined ? "✓ Я иду · отменить" : "Иду"}</button>`}<button class="btn btn-ghost" id="pdCal">📅 В календарь</button></div></div>` : "";
-    const closeLabel = closed ? "↩ Вернуть" : (p.category === "lost" || p.category === "found") ? "✅ Вернули хозяину" : "✅ Неактуально";
-    const own = mine ? `<div class="own"><button id="pdEdit">✏️ Изменить</button><button id="pdClose">${closeLabel}</button><button class="del" id="pdDel">🗑 Удалить</button></div>` : "";
-    const hiddenNote = p.status === "hidden" ? `<div class="warn-banner red" style="margin:0 0 10px">🛡 Публикация скрыта и ждет проверки модератора. Ее видите только вы${user && user.is_mod ? " и модераторы" : ""}.${mine ? '<div class="wb-acts"><button id="pdAppeal">Обжаловать</button></div>' : ""}</div>` : "";
-    $("pdBody").innerHTML = `${hiddenNote}<div class="pd-card">${card(p)}</div>${ev}${own}<button class="btn btn-ghost full mt12" data-cmt="${p.id}">💬 ${p.comments ? "Комментарии · " + p.comments : "Написать комментарий"}</button>`;
-    wireMedia($("pdBody")); bindDetail(p); return;
+    const c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff3b5c" : c.c, mine = user && user.id === p.user_id;
+    const t = pcParse(p), st = pcState(p, t), cfg = PC_CFG[p.category] || PC_CFG.talk, dn = nearestDistrict(p);
+    $("pdSub").textContent = c.n;
+    const status = cfg.st ? `<span class="pc-st${st.done ? " done" : ""}">${cfg.st[st.done ? 1 : 0]}</span>` : st.done ? `<span class="pc-st done">${cfg.done(st)}</span>` : "";
+    const hiddenNote = p.status === "hidden" ? `<div class="warn-banner red" style="margin:0 0 12px">Публикация скрыта и ждет проверки модератора. Ее видите только вы${user && user.is_mod ? " и модераторы" : ""}.${mine ? '<div class="wb-acts"><button id="pdAppeal">Обжаловать</button></div>' : ""}</div>` : "";
+    const place = t.kv["место"] || t.kv["где"];
+    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span>${PD_IC.chev}</button>`;
+    const info = pcInfo(p, t, st, col);
+    // главное действие: встреча — вступить/чат/управлять; потеряно, найдено, обсуждение — написать в комментарии
+    let main = "";
+    if (!st.done && !mine && p.category === "meetup" && p.event) {
+      const e = p.event;
+      main = e.joined ? `<button type="button" class="btn btn-main" data-pd="chat">Открыть чат</button>` : e.capacity && e.members >= e.capacity ? `<button type="button" class="btn pc-done" disabled>Нет свободных мест</button>` : `<button type="button" class="btn btn-main" data-pd="join">Присоединиться</button>`;
+    } else if (!st.done && !mine && (p.category === "lost" || p.category === "found")) main = `<button type="button" class="btn btn-main" data-pd="write">${cfg.go}</button>`;
+    else if (!st.done && mine && p.category === "meetup") main = `<button type="button" class="btn btn-main" data-pd="manage">Управлять встречей</button>`;
+    // управление для автора: изменить и действие завершения своей категории
+    const closeLbl = p.category === "incident" ? "Устранено" : cfg.close || "Неактуально";
+    const manage = mine ? `<div class="pd-sec"><div class="pd-st">Управление публикацией</div><div class="pd-own"><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
+    $("pdBody").innerHTML = `${hiddenNote}<article class="pd" data-post="${p.id}" style="--c:${col}">
+      <div class="pd-au"><button type="button" class="pd-who" data-user="${p.user_id}">${ava(p.author, col)}<span><b translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><small>${timeAgo(p.created_at)}${mine ? " · Автор" : ""}${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}</small></span></button>
+        <span class="pd-tags"><span class="pc-cat" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}${p.is_sos ? "SOS" : c.n}</span>${status}</span></div>
+      <h1 class="pd-title${st.done ? " done" : ""}" translate="no">${esc(t.title)}</h1>
+      ${t.desc ? `<p class="pd-desc" translate="no">${esc(t.desc)}</p>` : ""}
+      ${(p.media || []).length ? galleryHtml(p) : ""}
+      <div class="pd-box">${info ? `<div class="pc-info">${info}</div><i class="pd-sep"></i>` : ""}${locRow}</div>
+      <div class="pd-stats"><button type="button" class="${p.liked ? "on lk" : ""}" data-like="${p.id}" aria-pressed="${p.liked}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes || 0}</b></button><button type="button" data-pd="tocm">${IC.cmt}<b>${p.comments || 0}</b></button><button type="button" data-pd="share" aria-label="Поделиться">${IC.share}</button><button type="button" class="${p.saved ? "on sv" : ""}" data-save="${p.id}" aria-label="Сохранить">${p.saved ? IC.saveOn : IC.save}</button></div>
+      ${main ? `<div class="pd-main">${main}</div>` : ""}
+      ${manage}
+      <div class="pd-sec" id="pdCm"><div class="pd-st big">Комментарии${p.comments ? ` <span>${p.comments}</span>` : ""}</div><div id="pdCmList"><div class="spin"></div></div>
+        <div class="pd-reply hidden" id="pdReply"><span></span><button type="button" id="pdReplyX" aria-label="Отменить ответ">✕</button></div>
+        <form class="pd-cin" id="pdCin"><input id="pdCmIn" maxlength="500" placeholder="${p.category === "talk" ? "Ваше мнение..." : "Написать комментарий..."}" autocomplete="off" enterkeyhint="send"><button type="submit" aria-label="Отправить">${PD_IC.send}</button></form></div>
+    </article>`;
+    wireMedia($("pdBody")); bindDetail(p); loadPdComments(p.id);
+  }
+  async function loadPdComments(id) {
+    try {
+      pdComments = await api.listComments(id); if (openPostId !== id) return;
+      const top = pdComments.filter((c) => !c.parent_id), kids = (pid) => pdComments.filter((c) => c.parent_id === pid);
+      $("pdCmList").innerHTML = pdComments.length ? top.map((c) => cmHtml(c) + kids(c.id).map((r) => cmHtml(r, true)).join("")).join("")
+        : `<div class="pd-empty">${PD_IC.cmt}<span>Комментариев пока нет</span></div>`;
+    } catch (e) { $("pdCmList").innerHTML = `<div class="pd-empty"><span>${esc(e.message)}</span></div>`; }
   }
   function bindDetail(p) {
     const body = $("pdBody");
-    body.onclick = (e) => {
+    body.onclick = async (e) => {
       let b;
-      if ((b = e.target.closest("#pdCal, #pdEdit, #pdClose, #pdDel"))) return;
-      if (e.target.closest(".post")) { if (e.target.closest("[data-like],[data-save],[data-join],[data-onmap],[data-cmt],[data-share],[data-pmenu],[data-moretext],[data-reveal],.gs,[data-user]")) return postClick(e); return; }
-      if ((b = e.target.closest("[data-cmt]"))) return openComments(p.id);
-      if ((b = e.target.closest("[data-like]"))) return doLike(p.id);
-      if ((b = e.target.closest("[data-save]"))) return doSave(p.id);
-      if ((b = e.target.closest("[data-join]"))) return doJoin(p.id);
-      if ((b = e.target.closest("[data-onmap]"))) return showOnMap(p.id);
-      if ((b = e.target.closest("[data-reveal]"))) { b.classList.remove("blur-wrap"); b.querySelector(".shield").remove(); return; }
-      if ((b = e.target.closest("[data-zoom]"))) return openViewer(b.src);
       if ((b = e.target.closest("[data-user]"))) return openUser(b.dataset.user);
+      if ((b = e.target.closest("[data-like]"))) { await doLike(p.id); const np = cache.get(p.id); if (np) renderDetail(np); return; }
+      if ((b = e.target.closest("[data-save]"))) { await doSave(p.id); const np = cache.get(p.id); if (np) renderDetail(np); return; }
+      if ((b = e.target.closest("[data-onmap]"))) return showOnMap(p.id);
+      if ((b = e.target.closest("[data-reveal]"))) { b.classList.remove("blur-wrap"); const sh = b.querySelector(".shield"); if (sh) sh.remove(); return; }
+      if (e.target.closest(".gs.vid")) return;
+      if ((b = e.target.closest("[data-img]"))) return photoTap(b, p);
+      // комментарии: ответить, удалить свой, пожаловаться
+      if ((b = e.target.closest("[data-reply]"))) { pdReply = pdComments.find((c) => c.id === b.dataset.reply); if (pdReply) { $("pdReply").querySelector("span").innerHTML = `Ответ <b>${esc(pdReply.author.name)}</b>`; $("pdReply").classList.remove("hidden"); $("pdCmIn").focus(); } return; }
+      if ((b = e.target.closest("[data-delc]"))) { if (!(await confirmSheet("Удалить комментарий?", "Комментарий исчезнет у всех.", "Удалить", true))) return; try { await api.deleteComment(b.dataset.delc); p.comments = Math.max(0, (p.comments || 1) - 1); loadPdComments(p.id); } catch (er) { toast(er.message); } return; }
+      if ((b = e.target.closest("[data-repc]"))) return reportSheet({ type: "comment", id: b.dataset.repc, user_id: b.dataset.uid, label: "комментарий" });
+      if (!(b = e.target.closest("[data-pd]"))) return;
+      const a = b.dataset.pd;
+      if (a === "share") return sharePost(p);
+      if (a === "tocm" || a === "write") { $("pdCm").scrollIntoView({ block: "start", behavior: "smooth" }); setTimeout(() => $("pdCmIn").focus(), 350); return; }
+      if (a === "edit") return openCreate({ edit: p });
+      if (a === "close") { await toggleClosed(p); const np = await api.getPost(p.id).catch(() => cache.get(p.id)); if (np) { cache.set(np.id, np); renderDetail(np); } return; }
+      if (a === "join") { await doJoin(p.id); const np = cache.get(p.id); if (np) renderDetail(np); return; }
+      if (a === "chat") { if (p.event && p.event.chat_id) return openConv(p.event.chat_id); return; }
+      if (a === "manage") return meetingSheet(p.id);
     };
-    if ($("pdCal")) $("pdCal").onclick = () => addToCalendar(p);
-    if ($("pdEdit")) $("pdEdit").onclick = () => openCreate({ edit: p });
-    if ($("pdClose")) $("pdClose").onclick = () => toggleClosed(p);
-    if ($("pdDel")) $("pdDel").onclick = () => deletePostFlow(p);
+    $("pdReplyX").onclick = () => { pdReply = null; $("pdReply").classList.add("hidden"); };
+    $("pdCin").onsubmit = async (e) => {
+      e.preventDefault(); const inp = $("pdCmIn"), text = inp.value.trim(); if (!text) return;
+      if (!requireAuth("Войдите, чтобы комментировать", { t: "comments", a: p.id })) return;
+      const btn = $("pdCin").querySelector("button"); btn.disabled = true;
+      try { await api.addComment(p.id, text, pdReply && pdReply.id); inp.value = ""; pdReply = null; $("pdReply").classList.add("hidden"); p.comments = (p.comments || 0) + 1; cache.set(p.id, p); await loadPdComments(p.id); }
+      catch (er) { toast(er.message); } finally { btn.disabled = false; }
+    };
+    $("pdMore").onclick = () => postMenu(p); // удаление — в меню, с подтверждением
     if ($("pdAppeal")) $("pdAppeal").onclick = () => appealSheet("post", p.id);
   }
   // SEC-08: апелляция автора на решение модератора
@@ -1777,58 +1852,296 @@
   }
 
   /* =====================================================
-     CREATE / EDIT
+     CREATE / EDIT — единая форма: категория → название и описание → медиа →
+     параметры категории → место → приватность → кнопка
      ===================================================== */
   const ORDER = ["incident", "event", "deal", "meetup", "lost", "found", "ad", "talk"];
-  const cr = { type: null, files: [], loc: null, edit: null, key: null, started: false };
-  // POST-01: черновик текста хранится на телефоне до публикации
-  const draftKey = () => "near_draft_" + (user ? user.id.slice(0, 12) : "guest");
-  function saveDraft() { try { if (cr.edit) return; const t = $("crText").value; if (t.trim()) localStorage.setItem(draftKey(), JSON.stringify({ type: cr.type, text: t, t: Date.now() })); else localStorage.removeItem(draftKey()); } catch (e) {} }
-  $("typeGrid").innerHTML = ORDER.map((k) => `<button type="button" data-type="${k}"><span>${CATS[k].e}</span>${CATS[k].n}</button>`).join("");
-  $("typeGrid").onclick = (e) => { const b = e.target.closest("[data-type]"); if (b) setType(b.dataset.type); };
-  function setType(t) {
-    cr.type = t; qa("#typeGrid [data-type]").forEach((x) => x.classList.toggle("on", x.dataset.type === t));
-    $("crEvent").classList.toggle("hidden", !(t === "event" || t === "meetup"));
-    $("crMeetBox").classList.toggle("hidden", t !== "meetup"); $("crPilot").classList.toggle("hidden", t !== "meetup");
-    if (t === "meetup" && !$("crMeetCat").children.length) {
-      $("crMeetCat").innerHTML = Object.entries(N.MEET_CATS).map(([k, v]) => `<button type="button" data-mc="${k}">${v.e} ${v.n}</button>`).join("");
-      $("crMeetCat").onclick = (e) => { const b = e.target.closest("[data-mc]"); if (!b) return; cr.meetCat = b.dataset.mc; qa("#crMeetCat button").forEach((x) => x.classList.toggle("on", x === b)); };
-    }
-    const ph = { incident: "Что случилось? Например: ДТП, перекрыта дорога, отключили воду", event: "Что за событие, где и для кого?", deal: "Какая акция, где и до какого времени?", meetup: "Кого ищете и чем займетесь?", lost: "Что потеряли, где и когда? Особые приметы", found: "Что нашли и где? Как с вами связаться", ad: "Продам, отдам, ищу мастера...", talk: "О чем хотите спросить соседей?" };
-    $("crText").placeholder = ph[t] || "Опишите, что происходит";
+  const CR_IC = {
+    cal: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>', clock: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', users: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>', money: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>', tag: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/></svg>', pin: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', chat: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>', chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>'
+  };
+  // иконки типов встреч (значения — как на сервере: events.meet_cat)
+  const MEET_IC = {
+    sport: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.4 14.4 9.6 9.6M18.7 21.5a2 2 0 1 1-2.8-2.8l-1.8 1.8a2 2 0 1 1-2.8-2.8l6.4-6.4a2 2 0 1 1 2.8 2.8l1.8-1.8a2 2 0 1 1 2.8 2.8zM5.3 2.5a2 2 0 1 1 2.8 2.8l1.8-1.8a2 2 0 1 1 2.8 2.8L6.3 12.7a2 2 0 1 1-2.8-2.8l-1.8 1.8a2 2 0 1 1-2.8-2.8z"/></svg>', games: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12h4M8 10v4M15 13h.01M18 11h.01"/><rect x="2" y="6" width="20" height="12" rx="4"/></svg>', walk: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v-2.4C4 11.5 3 10.5 3 8c0-2.7 1.5-6 4.5-6C9.4 2 10 3.8 10 5.5c0 3.1-2 5.7-2 8.7V16a2 2 0 1 1-4 0zM20 20v-2.4c0-2.1 1-3.1 1-5.6 0-2.7-1.5-6-4.5-6C14.6 6 14 7.8 14 9.5c0 3.1 2 5.7 2 8.7V20a2 2 0 1 0 4 0zM16 17h4M4 13h4"/></svg>', food: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v2M14 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1M6 2v2"/></svg>', study: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+    creative: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2a10 10 0 0 0 0 20 1.7 1.7 0 0 0 1.7-1.7c0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.7 1.7 0 0 1 1.6-1.7h2A5.6 5.6 0 0 0 22 10.8C22 6 17.5 2 12 2z"/></svg>', volunteer: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></svg>', family: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="5" r="2.5"/><circle cx="17" cy="8" r="2"/><path d="M5 21v-6a4 4 0 0 1 8 0v6M14 21v-4a3 3 0 0 1 6 0v4"/></svg>', other: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>'
+  };
+  const MEET_N = { sport: "Спорт", games: "Игры", walk: "Прогулка", food: "Еда и кофе", study: "Учеба", creative: "Творчество", volunteer: "Волонтерство", family: "Семья и дети", other: "Другое" };
+  const CR_IC2 = { cal: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>', chatS: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>', plus: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>', users: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>', info: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>' };
+  // конфигурация категорий. fx — поля категории; opt: true — скрыто, пока не нажмут "+ ..."
+  const FORM = {
+    incident: { head: "Что случилось?", name: { ph: "Коротко: например, ДТП на проспекте Абая", req: false }, text: { ph: "Опишите, что происходит и где именно", req: true }, btn: "Сообщить о происшествии",
+      loc: "Место происшествия", fuzzy: false,
+      fields: [
+        { k: "kind", t: "chips", label: "Тип происшествия", req: true, opts: [["dtp", "ДТП"], ["road", "Перекрытие, пробка"], ["util", "Нет воды или света"], ["fire", "Пожар"], ["noise", "Шум"], ["other", "Другое"]] },
+        { k: "when", t: "chips", label: "Когда", def: "now", opts: [["now", "Прямо сейчас"], ["30m", "Полчаса назад"], ["1h", "Час назад"], ["today", "Раньше сегодня"]] },
+        { k: "until", t: "chips", label: "Актуально", def: "3h", opts: [["1h", "1 час"], ["3h", "3 часа"], ["6h", "6 часов"], ["day", "До конца дня"]] }] },
+    event: { head: "Расскажите о событии", name: { ph: "Название события", req: true }, text: { ph: "Что будет, для кого, что взять с собой" }, btn: "Опубликовать событие",
+      loc: "Место проведения", place: "Название места, например: Арбат Live", fuzzy: false,
+      fields: [
+        { k: "start", t: "when2", label: "Дата и время начала", req: true, ev: true },
+        { k: "end", t: "datetime", label: "Окончание", icon: "clock", opt: "Добавить окончание", ev: true },
+        { k: "price", t: "price", label: "Стоимость входа", free: "Бесплатно" }] },
+    deal: { head: "Какая акция?", name: { ph: "Название: товар или услуга", req: true }, text: { ph: "Подробности для покупателей" }, btn: "Опубликовать акцию",
+      loc: "Где действует акция", place: "Название заведения (необязательно)", fuzzy: false,
+      fields: [
+        { k: "discount", t: "text", label: "Условия", icon: "tag", ph: "−30%, 1+1, 500 ₸", req: true },
+        { k: "old", t: "number", label: "Цена без скидки", icon: "money", ph: "₸", max: 10000000, opt: "Указать цены", grp: "price" },
+        { k: "new", t: "number", label: "Цена со скидкой", icon: "money", ph: "₸", max: 10000000, grp: "price" },
+        { k: "valid", t: "date", label: "Действует до", icon: "cal", req: true }] },
+    meetup: { head: "Организуйте встречу", name: { ph: "Название встречи", req: true }, text: { ph: "Расскажите подробнее: кого и куда приглашаете" }, btn: "Создать встречу", chat: true,
+      loc: "Место встречи", place: "Название места, например: Атакент", fuzzy: true,
+      fields: [
+        { k: "act", t: "activity", label: "Тип активности", req: true, ev: true },
+        { k: "start", t: "when2", label: "Дата и время", req: true, ev: true },
+        { k: "cap", t: "limit", label: "Участники", icon: "users", ev: true },
+        { k: "price", t: "price", label: "Стоимость участия", free: "Бесплатно", per: "с человека" }] },
+    lost: { head: "Что потерялось?", name: { ph: "Что потеряли: рюкзак, ключи, кошка", req: true }, text: { ph: "Где примерно потеряли и как связаться через комментарии. Телефон указывать не обязательно" }, btn: "Сообщить о пропаже",
+      loc: "Место пропажи", place: "Ориентир, например: у входа в парк", fuzzy: true,
+      fields: [
+        { k: "when", t: "datetime", label: "Когда потеряли", icon: "clock" },
+        { k: "signs", t: "area", label: "Приметы", ph: "Цвет, размер, особые детали", opt: "Добавить приметы" },
+        { k: "reward", t: "text", label: "Вознаграждение", icon: "money", ph: "необязательно", opt: "Указать вознаграждение" }] },
+    found: { head: "Что нашли?", name: { ph: "Что нашли: кошелек, ключи, собака", req: true }, text: { ph: "Как владельцу связаться с вами. Не пишите все приметы — пусть владелец назовет их сам" }, btn: "Сообщить о находке", privacy: true,
+      loc: "Место находки", place: "Ориентир, например: у остановки", fuzzy: true,
+      fields: [
+        { k: "when", t: "datetime", label: "Когда нашли", icon: "clock" },
+        { k: "signs", t: "area", label: "Приметы", ph: "Только общие: цвет, размер. Уникальные признаки оставьте для проверки владельца", opt: "Добавить приметы" }] },
+    ad: { head: "Ваше объявление", name: { ph: "Заголовок: отдам, продам, ищу...", req: true }, text: { ph: "Подробности: состояние, как забрать" }, btn: "Опубликовать объявление",
+      loc: "Место", fuzzy: true,
+      fields: [{ k: "price", t: "price", label: "Цена", free: "Бесплатно", none: "Не указывать" }, { k: "until", t: "chips", label: "Актуально", def: "7d", opts: [["1d", "1 день"], ["3d", "3 дня"], ["7d", "Неделя"], ["14d", "2 недели"]] }] },
+    talk: { head: "О чем поговорим?", name: { ph: "Тема обсуждения", req: true }, text: { ph: "Опишите подробнее, чтобы соседям было проще ответить", req: true }, btn: "Начать обсуждение",
+      loc: "Район обсуждения", fuzzy: true, autoLoc: true, fields: [] }
+  };
+  // локальная дата для полей datetime-local / date
+  const localISO = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+  const nowRounded = () => { const d = new Date(); d.setSeconds(0, 0); d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5); return d; };
+  const cr = { type: null, files: [], loc: null, edit: null, key: null, started: false, v: {}, open: {}, prev: "v-feed", busy: false };
+  const val = (k) => ((cr.v[cr.type] || {})[k]);
+  const setVal = (k, x) => { (cr.v[cr.type] = cr.v[cr.type] || {})[k] = x; queueDraft(); };
+  // дата и время начала из быстрого выбора; локальное время телефона (Алматы), переход через полночь — обычной датой
+  function syncStart() {
+    const day = val("sDay"), tm = val("sTime"); let date = null;
+    if (day === "today" || day === "tomorrow") { const d = new Date(); if (day === "tomorrow") d.setDate(d.getDate() + 1); date = localISO(d).slice(0, 10); }
+    else if (day === "other") date = val("sDate");
+    setVal("start", date && tm ? date + "T" + tm : null);
   }
+
+  /* ---------- черновик: категория, общие поля, поля категорий, место ---------- */
+  const draftKey = () => "near_draft_" + (user ? user.id.slice(0, 12) : "guest");
+  function saveDraft() {
+    try {
+      if (cr.edit) return;
+      const d = { type: cr.type, v: cr.v, open: cr.open, name: $("crName").value, text: $("crText").value, place: $("crPlace").value, loc: cr.loc, fuzzy: $("crFuzzy").classList.contains("on"), fzTouched: !!cr.fzTouched, priv: cr.priv || null, t: Date.now() };
+      if (d.type || d.name.trim() || d.text.trim()) localStorage.setItem(draftKey(), JSON.stringify(d)); else localStorage.removeItem(draftKey());
+    } catch (e) {}
+  }
+  function queueDraft() { clearTimeout(cr.dt); cr.dt = setTimeout(saveDraft, 400); }
+  function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (e) {} }
+
+  /* ---------- категория: сетка до выбора, компактная строка после ---------- */
+  const TYPE_SUB = { incident: "ДТП, пробки, опасность", event: "Афиша и мероприятия", deal: "Скидки поблизости", meetup: "Собраться вместе", lost: "Помогите найти", found: "Найти владельца", ad: "Предложить или найти", talk: "Спросить соседей" };
+  $("typeGrid").innerHTML = ORDER.map((k) => `<button type="button" data-type="${k}" style="--c:${CATS[k].c}"><i>${CAT_IC[k] || ""}</i><b>${CATS[k].n}</b><small>${TYPE_SUB[k]}</small></button>`).join("");
+  $("typeGrid").onclick = async (e) => {
+    const b = e.target.closest("[data-type]"); if (!b || cr.edit) return;
+    const t = b.dataset.type;
+    if (cr.type && t !== cr.type && hasSpecific(cr.type)) {
+      if (!(await confirmSheet("Сменить категорию?", "Дата, цены и другие поля категории \"" + CATS[cr.type].n + "\" не перенесутся. Название, описание, фото и место сохранятся.", "Сменить"))) return;
+      delete cr.v[cr.type];
+    }
+    setType(t, true);
+  };
+  $("crTypeRow").onclick = () => { if (cr.edit) return; $("crTypeBox").classList.remove("hidden"); $("crTypeRow").classList.add("hidden"); $("crTypeBox").scrollIntoView({ block: "start", behavior: "smooth" }); };
+  // заполнено ли что-то, кроме значений по умолчанию
+  // предупреждаем только если пользователь сам что-то заполнил (значения по умолчанию не считаются)
+  function hasSpecific(t) { const f = FORM[t], v = cr.v[t] || {}; return f.fields.some((fd) => (fd.t === "when2" ? v.sDay || v.sTime : v[fd.k] != null && v[fd.k] !== "" && v[fd.k] !== fd.def)); }
+
+  function setType(t, byUser) {
+    cr.type = t; const f = FORM[t];
+    qa("#typeGrid [data-type]").forEach((x) => x.classList.toggle("on", x.dataset.type === t));
+    clearErrs();
+    $("crTypeBox").classList.toggle("hidden", !!t); $("crForm").classList.toggle("hidden", !t);
+    $("crTypeRow").classList.toggle("hidden", !t); $("crTypeRow").classList.toggle("fixed", !!cr.edit);
+    if (!t) { $("crTitle").textContent = "Создание"; return; }
+    $("crTypeIc").innerHTML = CAT_IC[t] || ""; $("crTypeIc").style.setProperty("--c", CATS[t].c); $("crTypeName").textContent = CATS[t].n;
+    $("crTitle").textContent = cr.edit ? "Редактирование" : "Создание";
+    $("crHead").textContent = cr.edit ? "Редактирование" : f.head;
+    $("crNameBox").classList.toggle("hidden", !!cr.edit);
+    $("crName").placeholder = f.name.ph + (f.name.req ? " *" : " (необязательно)");
+    $("crText").placeholder = f.text.ph + (f.text.req ? " *" : "");
+    $("pubBtn").textContent = cr.edit ? "Сохранить изменения" : f.btn;
+    $("crLocT").textContent = f.loc;
+    $("crPlaceBox").classList.toggle("hidden", !f.place || !!cr.edit); $("crPlace").placeholder = f.place || "";
+    // приватность по умолчанию: приблизительно для потерь, находок, объявлений, обсуждений
+    // приватность: при смене категории — значение по умолчанию новой категории, если пользователь сам не менял
+    if (byUser && !cr.edit && !cr.fzTouched) $("crFuzzy").classList.toggle("on", !!f.fuzzy);
+    const pm = t === "meetup" && !cr.edit; $("crPrivM").classList.toggle("hidden", !pm); $("crFuzzyRow").classList.toggle("hidden", pm);
+    if (pm && !cr.priv) cr.priv = "members";
+    renderPriv(); fuzzyNote();
+    // обсуждение: приблизительное место по текущей геолокации, если она уже разрешена
+    if (f.autoLoc && !cr.loc && pos.real) { cr.loc = { lat: pos.lat, lng: pos.lng, how: "here" }; }
+    // значения по умолчанию; дата и время начала — ближайшие 5 минут, потеря/находка — сейчас
+    f.fields.forEach((fd) => {
+      const v = cr.v[t] && cr.v[t][fd.k];
+      if (!cr.edit && fd.k === "start" && v && new Date(v) < Date.now()) { Object.assign(cr.v[t], { start: null, sDay: null, sTime: null, sDate: null }); }
+      if (cr.v[t] && cr.v[t][fd.k] != null) return;
+      const d = fd.def; // даты и время не подставляем: пользователь выбирает сам
+      if (d != null) (cr.v[t] = cr.v[t] || {})[fd.k] = d;
+    });
+    renderDetails(byUser); renderLoc();
+    if (byUser) queueDraft();
+  }
+  const PRIV_HINT = { all: "Точка и название места видны всем в ленте и на карте", members: "Всем видно примерное место. Точное место и название придут участникам в чат встречи", approx: "Всем виден только район. Точное место обсудите в чате встречи" };
+  function renderPriv() { qa("#crPrivM [data-priv]").forEach((b) => b.classList.toggle("on", b.dataset.priv === cr.priv)); $("crPrivHint").textContent = PRIV_HINT[cr.priv] || ""; }
+  $("crPrivM").onclick = (e) => { const b = e.target.closest("[data-priv]"); if (!b) return; cr.priv = b.dataset.priv; renderPriv(); queueDraft(); };
+  function fuzzyNote() { $("crFuzzyS").textContent = $("crFuzzy").classList.contains("on") ? "Точка смещается примерно на 200 м" + (cr.type === "meetup" ? ". Точное место напишите в чате встречи" : "") : "Показывается точная точка"; }
+
+  /* ---------- поля категории ---------- */
+  const fmtDT = (v, time = true) => { const d = new Date(v); if (isNaN(d)) return ""; return d.toLocaleString(LOC(), time ? { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "long" }); };
+  function fieldHtml(fd) {
+    const v = val(fd.k), id = "crf_" + fd.k, req = fd.req ? '<em class="req">*</em>' : "", err = `<div class="ferr" data-ferr="${fd.k}"></div>`;
+    const ic = fd.icon ? `<span class="cr-row-ic">${CR_IC[fd.icon] || CR_IC2[fd.icon]}</span>` : "";
+    if (fd.t === "chips") return `<div class="cr-fld" data-f="${fd.k}"><div class="cr-flbl">${fd.label}${req}</div><div class="cr-chips">${fd.opts.map(([k, n]) => `<button type="button" data-opt="${k}" class="${v === k ? "on" : ""}">${n}</button>`).join("")}</div>${err}</div>`;
+    if (fd.t === "activity") return `<div class="cr-fld" data-f="${fd.k}"><div class="cr-flbl">${fd.label}${req}</div><div class="cr-chips act-chips">${Object.keys(MEET_N).map((k) => `<button type="button" data-opt="${k}" class="${v === k ? "on" : ""}">${MEET_IC[k]}${MEET_N[k]}</button>`).join("")}</div>${err}</div>`;
+    if (fd.t === "when2") {
+      // дата: сегодня / завтра / другая; время выбирает пользователь, по умолчанию ничего не ставим
+      const day = val("sDay"), tm = val("sTime"), od = val("sDate"), today = localISO(new Date()).slice(0, 10);
+      return `<div class="cr-fld" data-f="${fd.k}"><div class="cr-flbl">${fd.label}${req}</div>
+        <div class="cr-chips" data-day><button type="button" data-d="today" class="${day === "today" ? "on" : ""}">Сегодня</button><button type="button" data-d="tomorrow" class="${day === "tomorrow" ? "on" : ""}">Завтра</button>
+          <label class="cr-chipdate${day === "other" ? " on" : ""}">${CR_IC2.cal}<span>${day === "other" && od ? fmtDT(od + "T12:00", false) : "Другая дата"}</span><input type="date" class="cr-native" data-sdate min="${today}" value="${esc(od || "")}"></label></div>
+        <label class="cr-row cr-pick cr-time"><span class="cr-row-ic">${CR_IC.clock}</span><span class="cr-row-t"><b>Время начала</b></span><span class="cr-val">${tm || "Выбрать"}</span><span class="cr-chev">${CR_IC.chev}</span><input type="time" class="cr-native" data-stime value="${esc(tm || "")}"></label>${err}</div>`;
+    }
+    if (fd.t === "price") {
+      const paid = v && v !== "free" && v !== "none", sum = paid && v !== "paid" ? String(v) : "";
+      const opts = [["free", fd.free || "Бесплатно"], ["paid", "Платно"]].concat(fd.none ? [["none", fd.none]] : []);
+      const cur = !v ? (fd.none ? "none" : "free") : paid ? "paid" : v;
+      return `<div class="cr-fld" data-f="${fd.k}"><div class="cr-flbl">${fd.label}</div><div class="cr-chips">${opts.map(([k, n]) => `<button type="button" data-opt="${k}" class="${cur === k ? "on" : ""}">${n}</button>`).join("")}</div>
+        <div class="cr-sum${paid ? "" : " hidden"}"><input id="${id}" type="number" inputmode="numeric" min="1" max="10000000" placeholder="Сумма" value="${esc(sum)}"><span>₸${fd.per ? " " + fd.per : ""}</span></div>${err}</div>`;
+    }
+    if (fd.t === "limit") {
+      // всего участников, включая организатора; на сервер уходит лимит без организатора
+      const on = v != null && v !== "", n = on ? +v || 10 : 10;
+      return `<div class="cr-fld" data-f="${fd.k}"><div class="cr-flbl">${fd.label}</div>
+        <div class="cr-chips"><button type="button" data-lim="off" class="${on ? "" : "on"}">Без лимита</button><button type="button" data-lim="on" class="${on ? "on" : ""}">С ограничением</button></div>
+        ${on ? `<div class="cr-step"><span class="cr-row-t"><b>Всего участников</b><span>Включая организатора</span></span><button type="button" data-step="-1" aria-label="Меньше">−</button><input id="${id}" type="number" inputmode="numeric" min="2" max="1000" value="${n}"><button type="button" data-step="1" aria-label="Больше">+</button></div>
+          <div class="cr-hint">После создания будет доступно ${n - 1} ${plural(n - 1, "свободное место", "свободных места", "свободных мест")}</div>` : ""}${err}</div>`;
+    }
+    if (fd.t === "area") return `<div class="cr-fld" data-f="${fd.k}"><div class="cr-flbl">${fd.label}</div><textarea id="${id}" class="cr-area" maxlength="300" placeholder="${esc(fd.ph || "")}">${esc(v || "")}</textarea>${err}</div>`;
+    if (fd.t === "datetime" || fd.t === "date") {
+      // строка со значением; прозрачное поле поверх открывает системный выбор даты
+      const past = cr.type === "lost" || cr.type === "found", now = localISO(new Date()), dOnly = fd.t === "date";
+      const lim = cr.edit ? "" : past ? ` max="${dOnly ? now.slice(0, 10) : now}"` : ` min="${dOnly ? now.slice(0, 10) : now}"`;
+      return `<div class="cr-fld" data-f="${fd.k}"><label class="cr-row cr-pick">${ic}<span class="cr-row-t"><b>${fd.label}${req}</b></span><span class="cr-val">${v ? fmtDT(v, !dOnly) : "Выбрать"}</span><span class="cr-chev">${CR_IC.chev}</span>
+        <input id="${id}" class="cr-native" type="${dOnly ? "date" : "datetime-local"}"${lim} value="${esc(v || "")}"></label>${err}</div>`;
+    }
+    const type = fd.t === "number" ? "number" : "text";
+    const extra = fd.t === "number" ? ` inputmode="numeric" min="1" max="${fd.max || 10000}"` : ' maxlength="60"';
+    return `<div class="cr-fld" data-f="${fd.k}"><label class="cr-row cr-in">${ic}<span class="cr-row-t"><b>${fd.label}${req}</b></span><input id="${id}" type="${type}"${extra} placeholder="${esc(fd.ph || "")}" value="${esc(v || "")}"></label>${err}</div>`;
+  }
+  function renderDetails(animate) {
+    const box = $("crDetails"), f = FORM[cr.type];
+    if (!f) { box.innerHTML = ""; return; }
+    const fields = f.fields.filter((fd) => !cr.edit || fd.ev);
+    // необязательные поля прячем за "+ ...", пока их не открыли или в них нет значения
+    const isOpen = (fd) => { const g = fd.grp || fd.k, open = cr.open[cr.type + ":" + g]; return open || fields.some((x) => (x.grp || x.k) === g && val(x.k) != null && val(x.k) !== ""); };
+    let html = "", shownOpt = new Set();
+    fields.forEach((fd) => {
+      const g = fd.grp || fd.k, optField = fields.find((x) => (x.grp || x.k) === g && x.opt);
+      if (optField && !isOpen(fd)) { if (!shownOpt.has(g)) { shownOpt.add(g); html += `<button type="button" class="cr-add" data-crshow="${g}">${CR_IC2.plus}${optField.opt}</button>`; } return; }
+      html += fieldHtml(fd);
+    });
+    html += f.privacy ? `<div class="cr-note warn">${CR_IC2.info}<div><b>Не раскрывайте личные данные</b><span>Не публикуйте номера документов, банковских карт, ИИН и фото с ними. Владелец должен сам назвать уникальные приметы.</span></div></div>` : "";
+    html += f.chat && !cr.edit ? `<div class="cr-line">${CR_IC2.chatS}Чат встречи создастся автоматически</div>` : "";
+    box.innerHTML = html;
+    box.classList.toggle("hidden", !html);
+    if (animate) { box.classList.remove("cr-anim"); void box.offsetWidth; box.classList.add("cr-anim"); }
+  }
+  $("crDetails").addEventListener("click", (e) => {
+    const op = e.target.closest("[data-crshow]");
+    if (op) { cr.open[cr.type + ":" + op.dataset.crshow] = true; renderDetails(false); queueDraft(); return; }
+    const lim = e.target.closest("[data-lim]");
+    if (lim) { const k = lim.closest("[data-f]").dataset.f; setVal(k, lim.dataset.lim === "on" ? +(val(k) || 10) || 10 : null); fieldErr(k, ""); renderDetails(false); return; }
+    const st = e.target.closest("[data-step]");
+    if (st) { const k = st.closest("[data-f]").dataset.f; setVal(k, Math.max(2, Math.min(1000, (+val(k) || 10) + +st.dataset.step))); fieldErr(k, ""); renderDetails(false); return; }
+    const dd = e.target.closest("[data-d]");
+    if (dd) { setVal("sDay", dd.dataset.d); syncStart(); fieldErr("start", ""); renderDetails(false); return; }
+    const b = e.target.closest("[data-opt]"); if (!b) return;
+    const fw = b.closest("[data-f]"), k = fw.dataset.f, fd = FORM[cr.type].fields.find((x) => x.k === k);
+    qa("[data-opt]", fw).forEach((x) => x.classList.toggle("on", x === b));
+    if (fd.t === "price") {
+      const paid = b.dataset.opt === "paid", box = fw.querySelector(".cr-sum");
+      box.classList.toggle("hidden", !paid);
+      if (paid) { const inp = box.querySelector("input"); setVal(k, inp.value ? +inp.value : "paid"); setTimeout(() => inp.focus(), 50); } else setVal(k, b.dataset.opt);
+    } else setVal(k, b.dataset.opt);
+    fieldErr(k, "");
+  });
+  $("crDetails").addEventListener("input", (e) => {
+    const inp = e.target.closest("input,textarea"); if (!inp) return;
+    if (inp.hasAttribute("data-sdate")) { setVal("sDate", inp.value); setVal("sDay", inp.value ? "other" : null); syncStart(); fieldErr("start", ""); renderDetails(false); return; }
+    if (inp.hasAttribute("data-stime")) { setVal("sTime", inp.value); syncStart(); fieldErr("start", ""); renderDetails(false); return; }
+    const fw = inp.closest("[data-f]"), k = fw.dataset.f, fd = FORM[cr.type].fields.find((x) => x.k === k);
+    setVal(k, fd.t === "price" ? (inp.value ? +inp.value : "paid") : fd.t === "limit" ? (inp.value ? +inp.value : 10) : inp.value);
+    if (fd.t === "limit") { const h = fw.querySelector(".cr-hint"), n = +inp.value || 0; if (h) h.textContent = n >= 2 ? `После создания будет доступно ${n - 1} ${plural(n - 1, "свободное место", "свободных места", "свободных мест")}` : ""; }
+    if (inp.classList.contains("cr-native")) { const out = fw.querySelector(".cr-val"); if (out) out.textContent = inp.value ? fmtDT(inp.value, fd.t !== "date") : "Выбрать"; }
+    fieldErr(k, "");
+  });
+
+  /* ---------- ошибки под полями ---------- */
+  function fieldErr(k, m) {
+    const el = document.querySelector(`#v-create [data-ferr="${k}"]`); if (!el) return;
+    el.textContent = m; el.classList.toggle("on", !!m);
+    const w = el.closest(".cr-fld, #crTypeBox, #crLocBlock"); if (w) w.classList.toggle("bad", !!m);
+  }
+  function clearErrs() { qa("#v-create .ferr").forEach((x) => { x.textContent = ""; x.classList.remove("on"); }); qa("#v-create .bad").forEach((x) => x.classList.remove("bad")); $("crErr").classList.remove("on"); }
+  function crError(m) { $("crErr").textContent = m; $("crErr").classList.add("on"); $("crErr").scrollIntoView({ block: "center", behavior: "smooth" }); }
+
+  /* ---------- открыть форму ---------- */
   function openCreate({ type, edit } = {}) {
     cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url));
-    cr.files = []; cr.edit = edit || null; $("crErr").classList.remove("on"); $("crProg").textContent = "";
-    $("crFuzzy").classList.toggle("on", prefs.fuzz_default ?? true);
-    // незавершенная загрузка прошлой публикации отменяется: файлы и строка удаляются
+    cr.files = []; cr.edit = edit || null; $("crProg").textContent = "";
     if (cr.key && cr.started && !edit) api.abandonDraft && api.abandonDraft(cr.key).catch(() => {});
     cr.key = edit ? null : N.rid() + N.rid(); cr.started = false;
-    $("crTitle").textContent = edit ? "Редактирование" : "Новая публикация";
-    $("crSub").textContent = edit ? "фото и место не меняются" : "что происходит рядом?";
-    $("crMediaBlock").classList.toggle("hidden", !!edit);
+    cr.v = {}; cr.open = {}; cr.loc = null; cr.had = edit ? (edit.media || []).length : 0; cr.fzTouched = false; cr.priv = null;
+    $("crName").value = ""; $("crText").value = edit ? edit.text : ""; $("crPlace").value = "";
     $("crLocBlock").classList.toggle("hidden", !!edit);
-    $("pubBtn").textContent = edit ? "Сохранить изменения" : "Опубликовать";
-    $("crBack").classList.toggle("hidden", !edit);
-    $("crText").value = edit ? edit.text : ""; $("crCount").textContent = $("crText").value.length;
-    $("crWhen").value = ""; $("crCap").value = ""; $("crEnd").value = ""; cr.meetCat = null; qa("#crMeetCat button").forEach((x) => x.classList.remove("on"));
+    $("crFootNote").textContent = edit ? "Новые фото пройдут проверку и появятся в публикации" : "Публикация появится в ленте и на карте";
+    let t = edit ? edit.category : type || null;
     if (edit && edit.event) {
-      const d = new Date(edit.event.starts_at); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-      $("crWhen").value = d.toISOString().slice(0, 16); $("crCap").value = edit.event.capacity || "";
+      const st = localISO(edit.event.starts_at);
+      cr.v[t] = { start: st, sDay: "other", sDate: st.slice(0, 10), sTime: st.slice(11, 16), cap: edit.event.capacity ? (t === "meetup" ? edit.event.capacity + 1 : edit.event.capacity) : null, act: edit.event.meet_cat || null };
+      if (edit.event.ends_at) cr.v[t].end = localISO(edit.event.ends_at);
     }
     let dr = null; if (!edit) { try { dr = JSON.parse(localStorage.getItem(draftKey()) || "null"); } catch (e) {} }
-    if (dr && dr.text && Date.now() - dr.t < 7 * 86400e3) { $("crText").value = dr.text; $("crCount").textContent = dr.text.length; toast("Восстановлен черновик"); }
-    setType(edit ? edit.category : type || (dr && dr.type) || null);
-    if (!edit) { cr.loc = pos.real ? { lat: pos.lat, lng: pos.lng, how: "here" } : null; renderLoc(); }
+    if (dr && Date.now() - dr.t < 7 * 86400e3 && (!type || type === dr.type)) {
+      cr.v = dr.v || {}; cr.open = dr.open || {}; t = t || dr.type; cr.loc = dr.loc || null;
+      // черновик прошлой версии хранил название и описание по категориям — берем строку для нужной категории
+      const pick = (x) => (typeof x === "string" ? x : x && typeof x === "object" ? x[t] || "" : "");
+      $("crName").value = pick(dr.name); $("crText").value = pick(dr.text); $("crPlace").value = pick(dr.place);
+      $("crFuzzy").classList.toggle("on", dr.fuzzy !== false); cr.fzTouched = !!dr.fzTouched; cr.priv = dr.priv || null;
+      if (dr.type || dr.name || dr.text) toast("Восстановлен черновик");
+    } else if (t && FORM[t]) $("crFuzzy").classList.toggle("on", !!FORM[t].fuzzy);
+    $("crCount").textContent = $("crText").value.length;
+    setType(t, false);
     renderMedia();
-    if (edit) go("v-create"); else { hist = []; go("v-create", false); }
+    if (edit) go("v-create"); else { const c = cur(); if (c !== "v-create" && c !== "v-auth") cr.prev = TABS.includes(c) ? c : "v-feed"; hist = []; go("v-create", false); }
+    $("v-create").scrollTop = 0;
   }
-  $("crBack").onclick = back;
-  $("crText").oninput = () => { $("crCount").textContent = $("crText").value.length; };
+  $("crClose").onclick = () => { saveDraft(); if (cr.edit) back(); else go(cr.prev || "v-feed", false); };
+  $("crMore").onclick = () => {
+    openSheet("Публикация", `<button class="opt-row" data-crx="clear">Очистить форму<span>›</span></button><button class="opt-row" data-crx="rules">Правила публикаций<span>›</span></button>`);
+    qa("[data-crx]", $("bsList")).forEach((b) => (b.onclick = () => {
+      closeSheet();
+      if (b.dataset.crx === "rules") return showRules();
+      clearDraft(); cr.v = {}; cr.open = {}; cr.loc = null; $("crName").value = ""; $("crText").value = ""; $("crPlace").value = ""; $("crCount").textContent = "0";
+      cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = []; renderMedia(); setType(null, false); toast("Форма очищена");
+    }));
+  };
+  $("crText").oninput = () => { $("crCount").textContent = $("crText").value.length; fieldErr("text", ""); queueDraft(); };
+  $("crName").oninput = () => { fieldErr("name", ""); queueDraft(); };
+  $("crPlace").oninput = () => { fieldErr("place", ""); queueDraft(); };
   $("addGallery").onclick = () => $("fileGallery").click();
   $("addCamera").onclick = () => $("fileCamera").click();
+  $("addVideo").onclick = () => $("fileVideo").click();
   function addFiles(list) {
-    const max = CFG.MAX_FILES || 5;
+    const max = (CFG.MAX_FILES || 5) - (cr.edit ? cr.had || 0 : 0);
     for (const f of list) {
       if (cr.files.length >= max) { toast(`Можно добавить не больше ${max} файлов`); break; }
       try {
@@ -1848,92 +2161,170 @@
     }
     renderMedia();
   }
-  $("fileGallery").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
-  $("fileCamera").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
+  ["fileGallery", "fileCamera", "fileVideo"].forEach((id) => ($(id).onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; }));
   function renderMedia() {
-    qa("#mediaRow .m-prev").forEach((x) => x.remove());
-    const row = $("mediaRow");
+    const row = $("mediaRow"); row.innerHTML = "";
+    if (cr.edit) (cr.edit.media || []).forEach((m) => { const d = document.createElement("div"); d.className = "m-prev had"; d.style.backgroundImage = `url('${(m.thumb || m.url || "").replace(/'/g, "")}')`; if (m.type === "video") d.innerHTML = "<i>▶</i>"; row.appendChild(d); });
     cr.files.forEach((f, i) => {
       const d = document.createElement("div"); d.className = "m-prev";
       if (/^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name)) d.innerHTML = `<video src="${f._url}#t=0.3" muted playsinline preload="metadata"></video><i>${f._state === "check" ? '<span class="mini-spin"></span>' : f._meta ? "▶ " + fmtDur(f._meta.duration) : "🎬"}</i>`;
       else d.style.backgroundImage = `url('${f._url}')`;
       d.insertAdjacentHTML("beforeend", `<button type="button" data-rm="${i}" aria-label="Убрать">✕</button>`);
       if (f._meta) d.insertAdjacentHTML("beforeend", `<button type="button" class="m-edit" data-ved="${i}" aria-label="Редактировать видео">✂ ${f._edit && f._edit.end ? fmtDur(editLen(f)) : "Изменить"}</button>`);
-      row.insertBefore(d, $("addCamera"));
+      row.appendChild(d);
     });
+    row.classList.toggle("empty", !cr.files.length && !(cr.edit && cr.had));
   }
   $("mediaRow").addEventListener("click", (e) => {
     const ve = e.target.closest("[data-ved]"); if (ve) { const f = cr.files[+ve.dataset.ved]; return openEditor(f, () => renderMedia()); }
     const b = e.target.closest("[data-rm]"); if (!b) return;
     const f = cr.files.splice(+b.dataset.rm, 1)[0]; if (f && f._url) URL.revokeObjectURL(f._url); renderMedia();
   });
+
+  /* ---------- место публикации (не путать с местом автора) ---------- */
+  function nearestDistrict(p) { let best = null, bd = Infinity; DISTRICTS.forEach((d) => { const x = N.dist(p, { lat: d[1], lng: d[2] }); if (x < bd) { bd = x; best = d[0]; } }); return best; }
   function renderLoc() {
-    if (!cr.loc) { $("crLocT").textContent = "Место не выбрано"; $("crLocS").textContent = "нажмите кнопку ниже"; return; }
-    $("crLocT").textContent = cr.loc.how === "here" ? "Где я сейчас" : "Выбрано на карте";
-    $("crLocS").textContent = `${cr.loc.lat.toFixed(5)}, ${cr.loc.lng.toFixed(5)}${cr.loc.acc ? " · точность ~" + Math.round(cr.loc.acc) + " м" : ""}`;
+    const f = FORM[cr.type]; if (!f) return;
+    if (!cr.loc) { $("crLocS").textContent = "Не выбрано"; $("crLocS").classList.add("dim"); $("crLocBtns").classList.remove("hidden"); return; }
+    const dist = pos.real && cr.loc.how !== "here" ? N.dist(pos, cr.loc) : null, dn = nearestDistrict(cr.loc);
+    const where = cr.loc.addr ? cr.loc.addr : cr.loc.how === "here" ? "Ваше текущее место" : dist != null && dist > 30 ? "Точка на карте · " + fmtDist(dist) + " от вас" : "Точка на карте";
+    $("crLocS").textContent = where + (dn ? " · " + dn + " район" : ""); $("crLocS").classList.remove("dim");
+    $("crLocBtns").classList.add("hidden");
+    fieldErr("loc", "");
   }
   $("crHere").onclick = async () => {
-    $("crLocS").textContent = "определяем...";
-    try { const g = await getGeo(true); cr.loc = { ...g, how: "here" }; renderLoc(); }
-    catch (e) { toast(e.message); renderLoc(); }
+    $("crLocS").textContent = "Определяем...";
+    try { const g = await getGeo(true); cr.loc = { lat: g.lat, lng: g.lng, acc: g.acc, how: "here" }; renderLoc(); queueDraft(); }
+    catch (e) { toast(e.message + ". Выберите точку на карте"); renderLoc(); }
   };
-  $("crPick").onclick = () => openPicker(cr.loc || pos);
-  $("crFuzzy").onclick = () => $("crFuzzy").classList.toggle("on");
-  function crError(m) { $("crErr").textContent = m; $("crErr").classList.add("on"); $("crErr").scrollIntoView({ block: "center", behavior: "smooth" }); }
-  $("pubBtn").onclick = async () => {
-    if (!requireAuth("Войдите, чтобы публиковать")) return;
-    $("crErr").classList.remove("on");
-    const text = $("crText").value.trim();
-    if (!cr.type) return crError("Выберите тип публикации");
-    if (!text) return crError("Добавьте описание");
-    let event = null;
-    if (cr.type === "event" || cr.type === "meetup") {
-      if (!$("crWhen").value) { if (cr.type === "event") return crError("Укажите дату и время события"); }
-      else {
-        const d = new Date($("crWhen").value);
-        if (isNaN(d)) return crError("Проверьте дату");
-        if (!cr.edit && d < Date.now() - 3600e3) return crError("Дата события уже прошла");
-        const cap = parseInt($("crCap").value, 10), end = $("crEnd").value ? new Date($("crEnd").value) : null;
-        if (end && end <= d) return crError("Окончание должно быть позже начала");
-        event = { starts_at: d.toISOString(), ends_at: end ? end.toISOString() : null, capacity: cap > 0 ? cap : null, meet_cat: cr.meetCat || null };
-      }
-      if (cr.type === "meetup" && !cr.edit) {
-        if (!event) return crError("Укажите дату и время встречи");
-        if (!cr.meetCat) return crError("Выберите категорию встречи");
-      }
+  const pickFor = () => { pickTitle = FORM[cr.type] ? FORM[cr.type].loc : "Выберите место"; openPicker(cr.loc || pos); };
+  $("crPick").onclick = pickFor; $("crPickBtn").onclick = pickFor;
+  $("crFuzzy").onclick = () => { $("crFuzzy").classList.toggle("on"); cr.fzTouched = true; fuzzyNote(); queueDraft(); };
+
+  /* ---------- текст публикации: название, строка параметров, описание ---------- */
+  const optN = (k, v) => { const fd = FORM[cr.type].fields.find((x) => x.k === k); const o = fd && fd.opts && fd.opts.find((x) => x[0] === v); return o ? o[1] : ""; };
+  const priceTx = (v) => (v && v !== "free" && v !== "paid" && v !== "none" ? Number(v).toLocaleString("ru-RU") + " ₸" : v === "free" ? "бесплатно" : "");
+  function untilTx(code) {
+    const now = new Date(), h = { "1h": 1, "3h": 3, "6h": 6 }[code], dd = { "1d": 1, "3d": 3, "7d": 7, "14d": 14 }[code];
+    if (h) return "до " + new Date(now.getTime() + h * 3600e3).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    if (code === "day") return "до конца дня";
+    if (dd) return "до " + fmtDT(new Date(now.getTime() + dd * 86400e3), false);
+    return "";
+  }
+  function compose() {
+    const t = cr.type, f = FORM[t], name = $("crName").value.trim(), desc = $("crText").value.trim(), place = $("crPlace").value.trim(), meta = [], L = [];
+    if (cr.edit) return desc;
+    const hm = (d) => d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    if (t === "incident") {
+      // заголовок — тип или короткое название; время и срок — отдельной строкой
+      L.push(name || optN("kind", val("kind")));
+      const back = { now: 0, "30m": 30, "1h": 60 }[val("when")];
+      if (back != null) meta.push("Когда: " + (back ? "около " : "в ") + hm(new Date(Date.now() - back * 60e3))); else if (val("when") === "today") meta.push("Когда: сегодня, раньше " + hm(new Date()));
+      const u = untilTx(val("until")); if (u) meta.push("Актуально " + u);
+    } else if (name) L.push(name);
+    // у встречи название места публикуем, только если точное место видно всем
+    if (place && f.place && !(t === "meetup" && cr.priv !== "all")) meta.push((t === "lost" || t === "found" ? "Где: " : "Место: ") + place);
+    if (t === "event" || t === "meetup") { const p = priceTx(val("price")); if (p) meta.push("Стоимость: " + p + (t === "meetup" && p !== "бесплатно" ? " с человека" : "")); }
+    if (t === "deal") {
+      if (val("discount")) meta.push("Скидка: " + String(val("discount")).trim());
+      const o = +val("old") || 0, n = +val("new") || 0, rub = (x) => x.toLocaleString("ru-RU") + " ₸";
+      if (o && n) meta.push(`Цена: ${rub(o)} → ${rub(n)}`); else if (n) meta.push("Цена: " + rub(n));
+      if (val("valid")) meta.push("Действует до " + fmtDT(val("valid"), false));
     }
-    // видео: итоговая длительность до 30 секунд (длинное можно обрезать в редакторе)
+    if ((t === "lost" || t === "found") && val("when")) meta.push("Когда: " + fmtDT(val("when")));
+    if (t === "ad") { const pr = val("price"); if (pr && pr !== "none") meta.push("Цена: " + (priceTx(pr) || "бесплатно")); const u = untilTx(val("until")); if (u) meta.push("Актуально " + u); }
+    if (meta.length) L.push(meta.join(" · "));
+    if ((t === "lost" || t === "found") && val("signs") && String(val("signs")).trim()) L.push("Приметы: " + String(val("signs")).trim());
+    if (t === "lost" && val("reward") && String(val("reward")).trim()) L.push("Вознаграждение: " + String(val("reward")).trim());
+    if (desc) L.push((L.length ? "\n" : "") + desc);
+    return L.join("\n");
+  }
+  /* ---------- проверка: все ошибки сразу, под своими полями ---------- */
+  function validate() {
+    clearErrs();
+    const t = cr.type, f = FORM[t], errs = [];
+    const bad = (k, m) => { errs.push(k); fieldErr(k, m); };
+    if (!t) { bad("type", "Выберите тип публикации"); return errs; }
+    if (f.name.req && !cr.edit && !$("crName").value.trim()) bad("name", "Заполните название");
+    if (f.text.req && !$("crText").value.trim()) bad("text", "Добавьте описание");
+    f.fields.filter((fd) => !cr.edit || fd.ev).forEach((fd) => {
+      const v = val(fd.k);
+      if (fd.t === "when2") {
+        if (!val("sDay")) return bad(fd.k, "Выберите дату");
+        if (!val("sTime")) return bad(fd.k, "Укажите время начала");
+        if (!cr.edit && new Date(v) < Date.now() + 60e3) return bad(fd.k, "Это время уже прошло. Выберите время в будущем");
+        return;
+      }
+      if (fd.req && (v == null || v === "")) return bad(fd.k, fd.t === "activity" ? "Выберите тип активности" : fd.t === "chips" ? "Выберите вариант" : fd.t === "datetime" ? "Укажите дату и время" : fd.t === "date" ? "Укажите дату" : "Заполните поле");
+      if (fd.t === "price" && v === "paid") return bad(fd.k, "Укажите сумму или выберите \"" + (fd.free || "Бесплатно") + "\"");
+      if (fd.t === "price" && typeof v === "number" && (v < 1 || v > 10000000)) return bad(fd.k, "Проверьте сумму");
+      if (fd.t === "limit" && v != null && (+v < 2 || +v > 1000)) return bad(fd.k, "От 2 до 1000 человек, включая вас");
+      if (fd.t === "datetime" && v) {
+        const d = new Date(v); if (isNaN(d)) return bad(fd.k, "Проверьте дату");
+        if (fd.k === "start" && !cr.edit && d < Date.now() - 3600e3) return bad(fd.k, "Это время уже прошло");
+        if (fd.k === "end" && val("start") && d <= new Date(val("start"))) return bad(fd.k, "Окончание должно быть позже начала");
+        if ((t === "lost" || t === "found") && d > Date.now() + 600e3) return bad(fd.k, "Это время еще не наступило");
+      }
+      if (fd.t === "date" && v && new Date(v + "T23:59") < Date.now()) return bad(fd.k, "Дата уже прошла");
+      if (fd.t === "number" && v !== "" && v != null && (+v < 1 || +v > (fd.max || 10000))) return bad(fd.k, "Проверьте сумму");
+    });
+    if (t === "deal" && +val("old") && +val("new") && +val("new") >= +val("old")) bad("new", "Цена со скидкой должна быть меньше");
+    if (!cr.edit && !cr.loc) bad("loc", "Укажите " + f.loc.toLowerCase() + ": \"Я сейчас на месте\" или точку на карте");
+    const tx = compose(); if (!errs.length && !tx) bad("text", "Добавьте описание");
+    if (tx.length > 1000) bad("text", `Слишком длинно: ${tx.length} из 1000 знаков вместе с полями. Сократите описание`);
+    // номера карт (13–19 цифр) и ИИН (12 цифр) в находках и потерях не публикуем
+    if ((t === "found" || t === "lost") && /(?:\d[ -]?){12,19}/.test(tx)) bad("text", "Похоже на номер документа, ИИН или карты. Уберите его — владелец назовет данные сам");
+    return errs;
+  }
+  /* ---------- публикация ---------- */
+  $("pubBtn").onclick = async () => {
+    if (cr.busy) return; // повторное нажатие во время отправки
+    if (!requireAuth("Войдите, чтобы публиковать")) return;
+    const errs = validate();
+    if (errs.length) { const first = document.querySelector("#v-create .ferr.on"); if (first) first.closest(".cr-fld, #crTypeBox, #crLocBlock, #crForm").scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    const text = compose(), t = cr.type;
+    let event = null;
+    if ((t === "event" || t === "meetup") && val("start")) {
+      const cap = parseInt(val("cap"), 10) - (t === "meetup" ? 1 : 0); // организатор не входит в лимит на сервере
+      event = { starts_at: new Date(val("start")).toISOString(), ends_at: val("end") ? new Date(val("end")).toISOString() : cr.edit && cr.edit.event ? cr.edit.event.ends_at || null : null, capacity: cap > 0 ? cap : null, meet_cat: t === "meetup" ? val("act") || null : null };
+    }
     const long = cr.files.find((f) => f._meta && f._meta.duration && editLen(f) > 30.05);
     if (long) return crError("Видео длиннее 30 секунд. Нажмите ✂ на превью и обрежьте его");
     if (cr.files.some((f) => f._state === "check")) return crError("Подождите, проверяем видео...");
     if (N.hasBad(text)) toast("🤬 Грубые слова будут скрыты звездочками");
-    const btn = $("pubBtn"); btn.disabled = true;
+    const btn = $("pubBtn"); btn.disabled = true; cr.busy = true;
+    const prog = (m, frac) => { $("crProg").innerHTML = `<div>${esc(m)}</div>${frac != null ? `<div class="pbar"><i style="width:${Math.round(Math.min(1, frac) * 100)}%"></i></div>` : ""}`; };
     try {
       if (cr.edit) {
-        const np = await api.updatePost(cr.edit.id, { text, category: cr.type, event });
-        cache.set(np.id, np); toast("✓ Изменения сохранены"); feedDirty = true; wide = null; if (mapReady) loadMapPosts();
+        let np = await api.updatePost(cr.edit.id, { text, category: t, event });
+        if (cr.files.length) { np = await api.addMedia(cr.edit.id, cr.files, cr.files.map((f) => f._edit || {}), prog); cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = []; $("crProg").textContent = ""; }
+        cache.set(np.id, np); toast("✓ Изменения сохранены"); feedDirty = true; wide = null; if (mapReady) loadMapPosts(true);
         hist.pop(); openPostId = np.id; go("sv-post", false); openPost(np.id);
         return;
       }
-      if (!cr.loc) return crError("Укажите место: \"Где я сейчас\" или \"На карте\"");
-      const { lat, lng } = cr.loc;
-      // место по умолчанию приблизительное (~200 м, округляет сервер); точное — только если переключатель выключен
-      const exact = !$("crFuzzy").classList.contains("on");
+      const { lat, lng } = cr.loc, exact = t === "meetup" ? cr.priv === "all" : !$("crFuzzy").classList.contains("on");
+      const privPlace = t === "meetup" && cr.priv === "members" ? { lat, lng, name: $("crPlace").value.trim(), addr: cr.loc.addr || "" } : null;
       cr.started = true;
-      const p = await api.createPost({ category: cr.type, text, lat, lng, files: cr.files, edits: cr.files.map((f) => f._edit || {}), event, exact, clientKey: cr.key }, (m, frac) => { $("crProg").innerHTML = `<div>${esc(m)}</div>${frac != null ? `<div class="pbar"><i style="width:${Math.round(Math.min(1, frac) * 100)}%"></i></div>` : ""}`; });
+      const p = await api.createPost({ category: t, text, lat, lng, files: cr.files, edits: cr.files.map((f) => f._edit || {}), event, exact, clientKey: cr.key }, prog);
       cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
+      // точное место встречи — первым сообщением в чат участников (его видят только участники)
+      if (privPlace && p.event && p.event.chat_id) {
+        const txt = "📍 Точное место встречи: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://www.google.com/maps?q=${privPlace.lat.toFixed(6)},${privPlace.lng.toFixed(6)}`;
+        api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
+      }
       cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = [];
-      $("crProg").textContent = ""; $("crText").value = ""; saveDraft();
+      $("crProg").textContent = ""; $("crText").value = ""; $("crName").value = ""; $("crPlace").value = ""; cr.v = {}; cr.open = {}; cr.loc = null; clearDraft();
       Obs.track("post_created", { category: p.category, count: p.media.length }); usefulAction("post");
       const waits = p.status === "draft" || p.media.some((m) => m.state && m.state !== "approved");
-      toast(waits ? "⏳ Отправлено. Видео обрабатывается и проверяется — опубликуем, когда все файлы пройдут проверку" : "✓ Опубликовано! Публикация уже в ленте и на карте");
-      feedCat = "all"; $("cats").innerHTML = chipsHtml("all"); wide = null;
+      toast(waits ? "⏳ Отправлено. Видео обрабатывается и проверяется — опубликуем, когда все файлы пройдут проверку" : "✓ Опубликовано");
+      feedCat = "all"; $("cats").innerHTML = chipsHtml("all"); wide = null; feedDirty = true;
       if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
-      hist = []; go("v-feed", false); await loadFeed(); if (mapReady) loadMapPosts();
-    } catch (e) { if (gateError(e)) { $("crProg").textContent = ""; return; } crError(e.message + (cr.started ? " · Нажмите \"Опубликовать\" еще раз — загрузка продолжится без дублей" : "")); $("crProg").textContent = ""; }
-    finally { btn.disabled = false; }
+      if (mapReady) loadMapPosts(true);
+      // после публикации открываем саму публикацию
+      hist = [cr.prev || "v-feed"]; openPost(p.id); loadFeed();
+    } catch (e) { if (gateError(e)) { $("crProg").textContent = ""; return; } crError(e.message + (cr.started ? " · Нажмите кнопку еще раз — загрузка продолжится без дублей. Введенные данные сохранены" : "")); $("crProg").textContent = ""; saveDraft(); }
+    finally { btn.disabled = false; cr.busy = false; }
   };
-  $("crText").addEventListener("input", () => { clearTimeout(cr.dt); cr.dt = setTimeout(saveDraft, 400); });
 
 /* ===== 45-editor.js ===== */
   /* =====================================================
@@ -2029,7 +2420,7 @@
   }
 
 /* ===== 50-map.js ===== */
-  /* =====================================================
+/* =====================================================
      MAP (MapLibre GL + OpenFreeMap: векторная карта, без ключей)
      ===================================================== */
   const ML_VER = "5.24.1", OFM = "https://tiles.openfreemap.org/styles/";
@@ -2071,7 +2462,7 @@
       else if (id === "water") p["fill-color"] = C.water;
       else if (id === "waterway") p["line-color"] = C.waterLine;
       else if (id === "landuse_residential") { p["fill-color"] = C.res; p["fill-opacity"] = 1; }
-      else if (id === "landcover_wood" || id === "landuse_park") { p["fill-color"] = C.park; p["fill-opacity"] = 0.95; }
+      else if (id === "landcover_wood" || id === "landuse_park") { delete p["fill-pattern"]; p["fill-color"] = C.park; p["fill-opacity"] = 0.95; }
       else if (id === "building") { p["fill-color"] = C.bld; p["fill-outline-color"] = C.bldLine; }
       else if (id.startsWith("aeroway")) { if (l.type === "fill") p["fill-color"] = C.bld; else p["line-color"] = C.minor; }
       else if (id.includes("casing")) p["line-color"] = C.casing;
@@ -2120,7 +2511,9 @@
       map.addLayer({ id: "acc-fill", type: "fill", source: "acc", paint: { "fill-color": "#3da5ff", "fill-opacity": 0.12 } });
       map.addLayer({ id: "acc-line", type: "line", source: "acc", paint: { "line-color": "#3da5ff", "line-width": 1, "line-opacity": 0.5 } });
     }
-    if (!map.getSource("posts")) map.addSource("posts", { type: "geojson", data: empty, cluster: true, clusterRadius: 46, clusterMaxZoom: 16 });
+    // v15: в кластере считаем публикации по категориям — цвет кластера по самой частой
+    const CLP = {}; Object.keys(CATS).forEach((k) => (CLP["n_" + k] = ["+", ["case", ["==", ["get", "cat"], k], 1, 0]]));
+    if (!map.getSource("posts")) map.addSource("posts", { type: "geojson", data: empty, cluster: true, clusterRadius: 46, clusterMaxZoom: 16, clusterProperties: CLP });
     // невидимый слой: без него MapLibre не строит кластеры для HTML-меток
     if (!map.getLayer("posts-hit")) map.addLayer({ id: "posts-hit", type: "circle", source: "posts", paint: { "circle-radius": 1, "circle-opacity": 0 } });
     drawMe(); setPostsData();
@@ -2172,9 +2565,10 @@
     return { k: "bad", t: "⚠️ Местоположение не определено — показан центр Алматы" };
   }
   function geoBanner() {
-    const g = geoText(), el = $("mapGeo");
-    if (el) { el.className = "map-geo " + g.k; el.innerHTML = `<span>${g.t}</span>${pos.src === "gps" ? "" : '<button type="button" id="geoFix">Определить</button>'}`; }
+    const g = geoText(), el = $("mapGeo"); // v15: плашка скрыта, данные нужны для подсказки в шапке
+    if (el) { el.className = "map-geo hidden " + g.k; el.innerHTML = `<span>${g.t}</span>${pos.src === "gps" ? "" : '<button type="button" id="geoFix">Определить</button>'}`; }
     const pill = $("locBtn"); if (pill) { pill.dataset.src = pos.src; pill.title = g.t.replace(/^\S+\s/, ""); }
+    const sub = $("locSub"); if (sub) sub.textContent = "в радиусе " + fmtDist(R) + "";
     // постоянная подпись: район/GPS, радиус и точность; без GPS — кнопка "Рядом со мной" (разрешение спрашиваем только по нажатию)
     const fl = $("feedLoc");
     if (fl) {
@@ -2195,7 +2589,7 @@
     map.getSource("posts").setData({ type: "FeatureCollection", features: mapPosts.map((p) => {
       const c = CATS[p.category] || CATS.talk;
       return { type: "Feature", geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-        properties: { id: p.id, color: c.c, emoji: c.e, sos: p.is_sos ? 1 : 0, fresh: Date.now() - new Date(p.created_at) < 3600e3 ? 1 : 0, ended: postEnded(p) ? 1 : 0 } };
+        properties: { id: p.id, cat: p.category, color: c.c, sos: p.is_sos ? 1 : 0, fresh: Date.now() - new Date(p.created_at) < 3600e3 ? 1 : 0, old: isOld(p) ? 1 : 0, ended: postEnded(p) ? 1 : 0, label: pinLabel(p) } };
     }) });
   }
   function syncMarkers() {
@@ -2208,11 +2602,12 @@
         const el = document.createElement("button"); el.type = "button";
         if (cl) {
           el.className = "ml-cl"; el.style.setProperty("--s", Math.round(36 + Math.min(24, Math.log2(pr.point_count) * 5)) + "px"); el.textContent = pr.point_count_abbreviated;
+          const top = Object.keys(CATS).reduce((b, k) => ((pr["n_" + k] || 0) > (pr["n_" + b] || 0) ? k : b), "talk"); el.style.setProperty("--c", (CATS[top] || CATS.talk).c);
           el.onclick = (ev) => { ev.stopPropagation(); map.getSource("posts").getClusterExpansionZoom(pr.cluster_id).then((z) => map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(z + 0.3, 18) })).catch(() => {}); };
         } else {
           // завершенное событие — другая форма (квадрат) и подпись, а не только цвет
-          el.className = "ml-pin" + (pr.ended ? " ended" : pr.sos ? " sos" : pr.fresh ? " fresh" : ""); el.style.setProperty("--c", pr.color);
-          el.innerHTML = `<span>${pr.emoji}</span>${pr.ended ? "<em>завершено</em>" : ""}`; el.setAttribute("aria-label", pr.ended ? "Завершенное событие" : pr.sos ? "SOS" : "Публикация");
+          el.className = "ml-pin" + (pr.ended ? " ended" : pr.sos ? " sos" : pr.fresh ? " fresh" : pr.old ? " old" : ""); el.style.setProperty("--c", pr.sos ? "#ff3b5c" : pr.color);
+          el.innerHTML = `<span>${CAT_IC[pr.sos ? "sos" : pr.cat] || CAT_IC.talk}</span>${pr.ended ? "<em>завершено</em>" : pr.label ? `<em class="t">${esc(pr.label)}</em>` : ""}`; el.setAttribute("aria-label", pr.ended ? "Завершенное событие" : pr.sos ? "SOS" : "Публикация");
           el.onclick = (ev) => { ev.stopPropagation(); const p = cache.get(pr.id); if (p) selectPost(p); };
         }
         mk = new maplibregl.Marker({ element: el, anchor: cl ? "center" : "bottom" }).setLngLat(f.geometry.coordinates).addTo(map);
@@ -2225,9 +2620,53 @@
   // запрос только при выходе за загруженную область (с запасом 35%) или через 90 сек
   // MAP-01: кто и за какой период (идея "Все / Друзья / Горячее" и "Сегодня / Неделя"); сохраняется для аккаунта
   const MF = { who: "all", period: null };
-  const postEnded = (p) => !!(p.event && new Date(p.event.starts_at).getTime() + 3 * 3600e3 < Date.now());
+  // событие закончилось: по времени окончания, если указано, иначе через 3 часа после начала
+  const postEnded = (p) => !!(p.event && (p.event.ends_at ? new Date(p.event.ends_at).getTime() : new Date(p.event.starts_at).getTime() + 3 * 3600e3) < Date.now());
+  // v15: свежесть. Публикация живет столько, сколько актуальна ее категория (CATS.ttl, часы);
+  // события и встречи — до окончания. Старше суток — полупрозрачная метка
+  const ageH = (p) => (Date.now() - new Date(p.created_at)) / 3600e3;
+  function isAlive(p) {
+    // срок из текста ("актуально до 02:30", "действует до 10 декабря") — после него публикация уходит с карты
+    if (!p.event && typeof pcParse === "function") { const t = pcParse(p); if (t.untilDate && t.untilDate < Date.now()) return false; }
+    if (p.is_sos) return !p.expires_at || new Date(p.expires_at) > Date.now();
+    if (p.event) return !postEnded(p);
+    if (p.expires_at && new Date(p.expires_at) < Date.now()) return false;
+    const c = CATS[p.category]; return !c || !c.ttl || ageH(p) < c.ttl;
+  }
+  const isOld = (p) => !p.event && !p.is_sos && ageH(p) > 24;
+  // подпись под меткой: время события сегодня или "завтра"
+  function pinLabel(p) {
+    if (!p.event || postEnded(p)) return "";
+    const d = new Date(p.event.starts_at), n = new Date(), dd = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / 86400e3);
+    if (d < n) return "идет сейчас";
+    return dd === 0 ? d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : dd === 1 ? "завтра" : "";
+  }
+  /* шторка "Рядом сейчас": публикации в видимой области, сначала свежие */
+  let msOpen = false;
+  function sheetRow(p) {
+    const c = CATS[p.category] || CATS.talk, first = String(p.text).split("\n")[0], lab = pinLabel(p);
+    return `<button class="ms-row${isOld(p) ? " old" : ""}" data-post="${p.id}"><span class="ms-ic" style="--c:${p.is_sos ? "#ff3b5c" : c.c}">${CAT_IC[p.is_sos ? "sos" : p.category] || CAT_IC.talk}</span>
+      <span class="ms-tx"><b translate="no">${esc(first)}</b><span>${p.is_sos ? "SOS" : c.n} · ${lab ? lab + " · " : ""}${timeAgo(p.created_at)} · ${fmtDist(D(p))}</span></span>${ageH(p) < 1 && !p.event ? '<i class="ms-new">новое</i>' : ""}</button>`;
+  }
+  function renderSheet() {
+    if (!mapReady) return;
+    const list = inView().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))), n = list.length;
+    $("msCnt").textContent = n ? "· " + n : "";
+    const fresh = list.filter((p) => ageH(p) < 1).length;
+    $("msSub").textContent = !n ? "здесь пока тихо" : fresh ? `${fresh} за последний час` : "";
+    $("msList").innerHTML = n ? list.map(sheetRow).join("") : '<div class="ms-empty">В этой части города сейчас ничего не происходит. Отдалите карту или опубликуйте первым.</div>';
+  }
+  function setSheet(open) { msOpen = open; $("mapSheet").classList.toggle("open", open); $("msHead").setAttribute("aria-expanded", open); $("v-map").classList.toggle("sheet-open", open); if (open) $("msList").scrollTop = 0; }
+  $("msHead").onclick = () => setSheet(!msOpen);
+  $("msList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; const p = cache.get(b.dataset.post); setSheet(false); if (p && mapReady) focusPost(p); };
+  // свайп по шторке: вверх — открыть, вниз — закрыть
+  (() => { let y0 = null; const h = $("mapSheet");
+    h.addEventListener("touchstart", (e) => { if (e.target.closest(".ms-list") && msOpen && $("msList").scrollTop > 0) return; y0 = e.touches[0].clientY; }, { passive: true });
+    h.addEventListener("touchend", (e) => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy < -40) setSheet(true); else if (dy > 40) setSheet(false); });
+  })();
   const isHot = (p) => p.is_sos || (p.category === "incident" && Date.now() - new Date(p.created_at) < 3 * 3600e3) || (p.likes || 0) + (p.comments || 0) * 2 >= 4;
-  function loadMapFilters() { const m = prefs.map || {}; MF.who = ["all", "friends", "hot"].includes(m.who) ? m.who : "all"; MF.period = ["today", "week"].includes(m.period) ? m.period : null; renderMapFlt(); }
+  // v15: фильтры "Все / Друзья / Горячее / период" убраны — на карте все публикации; радиус меняется в шапке
+  function loadMapFilters() { MF.who = "all"; MF.period = null; renderMapFlt(); }
   function renderMapFlt() {
     $("mapFlt").innerHTML = [["all", "Все"], ["friends", "Друзья"], ["hot", "🔥 Горячее"]].map(([k, t]) => `<button data-who="${k}" class="${MF.who === k ? "on" : ""}">${t}</button>`).join("")
       + '<span class="sep"></span>' + [[null, "Все время"], ["today", "Сегодня"], ["week", "Неделя"]].map(([k, t]) => `<button data-per="${k || ""}" class="${MF.period === k ? "on" : ""}">${t}</button>`).join("");
@@ -2265,7 +2704,7 @@
       const list = remember(await api.listPosts(args));
       if (seq !== reqSeq) return;
       loadedArea = { b, cat: mapCat, at: Date.now(), mode: mapMode, r: R, lat: pos.lat };
-      mapPosts = list.filter((p) => p.status !== "closed" && (MF.who !== "hot" || isHot(p)));
+      mapPosts = list.filter((p) => p.status !== "closed" && isAlive(p));
       setPostsData(); updateCount();
       if (!$("mapList").classList.contains("hidden")) renderMapList();
     } catch (e) { if (seq === reqSeq && e.name !== "AbortError" && !/abort/i.test(e.message)) $("mapCount").textContent = "Не удалось загрузить: " + e.message; }
@@ -2278,28 +2717,178 @@
     if (mapReady) { if (mapMode === "radius") fitRadius(); loadMapPosts(true); }
   };
   function updateCount() {
-    const n = inView().length, where = mapMode === "radius" ? `в радиусе ${fmtDist(R)}` : "на экране";
+    renderSheet();
+    const n = inView().length, where = mapMode === "radius" ? `в радиусе ${fmtDist(R)}` : "на карте";
     $("mapCount").textContent = n ? `${n} ${plural(n, "публикация", "публикации", "публикаций")} ${where}` : `${where[0].toUpperCase() + where.slice(1)} пока пусто — опубликуйте первым`;
   }
 
+  /* =====================================================
+     v15: карточка публикации на карте — один компонент для всех категорий.
+     Фото справа 96×96 только если оно есть; без фото текст на всю ширину.
+     ===================================================== */
+  const PC_IC = { x: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>', clock: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', heart: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></svg>', cmt: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>', share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>', eye: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>', cal: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>', pin: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', users: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>', ticket: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13 6v2M13 16v2M13 11v2"/></svg>', money: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>', route: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8z"/></svg>', save: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>', saveOn: '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>', tag: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/></svg>', edit: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', photo: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>' };
+  const pcRevealed = new Set(); // фото, которые пользователь согласился посмотреть
+  const RU_M = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  // "до 02:30" / "до 10 декабря" / "до конца дня" → дата окончания, считая от времени публикации
+  function untilAt(p, s) {
+    const c = new Date(p.created_at); let m = s.match(/до\s+(\d{1,2}):(\d{2})/);
+    if (m) { const d = new Date(c); d.setHours(+m[1], +m[2], 0, 0); if (d < c) d.setDate(d.getDate() + 1); return d; }
+    m = s.match(/до\s+(\d{1,2})\s+([а-яё]+)/i);
+    if (m) { const mi = RU_M.indexOf(m[2].toLowerCase()); if (mi < 0) return null; const d = new Date(c.getFullYear(), mi, +m[1], 23, 59); if (d < c) d.setFullYear(d.getFullYear() + 1); return d; }
+    if (/до конца дня/i.test(s)) { const d = new Date(c); d.setHours(23, 59, 0, 0); return d; }
+    return null;
+  }
+  const PC_KEYS = ["скидка", "цена", "стоимость", "когда", "где", "место", "приметы", "вознаграждение"];
+  // разбор текста публикации (так его собирает форма): заголовок, поля "Ключ: значение", срок и описание
+  function pcParse(p) {
+    const lines = String(p.text || "").split("\n").map((x) => x.trim()).filter(Boolean), kv = {}, desc = [];
+    let until = "", untilDate = null, title = "";
+    lines.forEach((line, i) => {
+      const free = line.split(" · ").filter((part) => {
+        const u = part.match(/^(актуально|действует)\s+(до\s+.+)$/i);
+        if (u) { until = u[1][0].toUpperCase() + u[1].slice(1).toLowerCase() + " " + u[2]; untilDate = untilAt(p, u[2]); return false; }
+        const k = part.match(/^([А-ЯЁа-яё]+):\s*(.+)$/);
+        if (k && PC_KEYS.includes(k[1].toLowerCase())) { kv[k[1].toLowerCase()] = k[2]; return false; }
+        return true;
+      }).join(" · ");
+      if (!free) return;
+      if (i === 0) title = free; else desc.push(free);
+    });
+    return { title: title || (CATS[p.category] || CATS.talk).n, desc: desc.join(" "), until, untilDate, kv };
+  }
+  const pcPhotos = (p) => (p.media || []).filter((m) => m.type === "image" && (!m.state || m.state === "approved" || (user && user.id === p.user_id)));
+  // состояние публикации: идет / завершена (и почему)
+  function pcState(p, t) {
+    const closed = p.status === "closed", ended = (p.event && postEnded(p)) || (t.untilDate && t.untilDate < Date.now());
+    return { closed, ended, done: closed || ended };
+  }
+  // подписи кнопок и статусов по категориям (таблица 27.3)
+  const PC_CFG = {
+    incident: { go: "Подробнее", done: (s) => (s.closed ? "Устранено" : "Истекло"), close: "Отметить устраненным" },
+    meetup: { go: "Присоединиться", done: () => "Встреча завершена" },
+    event: { go: "Подробнее", done: () => "Событие прошло" },
+    deal: { go: "Посмотреть акцию", done: () => "Акция завершена", close: "Завершить акцию" },
+    lost: { go: "Есть информация", done: () => "Предмет найден", close: "Предмет найден", st: ["В поиске", "Найдено"] },
+    found: { go: "Откликнуться", done: () => "Возвращено", close: "Вернули владельцу", st: ["Ищем владельца", "Возвращено"] },
+    ad: { go: "Подробнее", done: () => "Неактуально", close: "Завершить", st: ["Актуально", "Завершено"] },
+    talk: { go: "Обсудить", done: () => "Обсуждение закрыто", close: "Закрыть обсуждение" }
+  };
+  const pcLine = (ic, html, cls = "") => `<span class="pc-line ${cls}">${PC_IC[ic]}<span>${html}</span></span>`;
+  const rub = (n) => Number(n).toLocaleString("ru-RU") + " ₸";
+  function pcInfo(p, t, st, col) {
+    const k = p.category, e = p.event, kv = t.kv, dn = nearestDistrict(p), L = [];
+    if (k === "incident") { if (kv["когда"]) L.push(pcLine("clock", "Произошло " + esc(kv["когда"]))); if (t.until) L.push(pcLine("clock", esc(t.until), "acc")); }
+    if (k === "meetup" && e) {
+      L.push(pcLine("cal", `${whenTx(e.starts_at)}${kv["место"] ? " · " + esc(kv["место"]) : dn ? " · " + esc(dn) + " район" : ""}`, "acc"));
+      if (kv["стоимость"] && !/бесплатно/i.test(kv["стоимость"])) L.push(pcLine("money", "Стоимость: " + esc(kv["стоимость"])));
+      const free = e.capacity ? Math.max(0, e.capacity - e.members) : null, tot = meetTotal(e), cnt = meetCount(e), pct = tot ? Math.min(100, Math.round((cnt / tot) * 100)) : 0;
+      L.push(`<div class="pc-box"><div class="pc-box-h">${PC_IC.users}<b>${tot ? `${cnt} из ${tot} ${plural(tot, "участника", "участников", "участников")}` : `${cnt} ${plural(cnt, "участник", "участника", "участников")}`}</b>${free != null ? `<span class="${free ? "" : "full"}">${free ? free + " " + plural(free, "место", "места", "мест") : "мест нет"}</span>` : ""}</div>${tot ? `<i class="pc-bar"><s style="width:${pct}%"></s></i>` : ""}</div>`);
+    }
+    if (k === "event" && e) {
+      const end = e.ends_at ? "–" + new Date(e.ends_at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : "";
+      L.push(pcLine("cal", whenTx(e.starts_at) + end, "acc"));
+      if (kv["место"] || dn) L.push(pcLine("pin", (kv["место"] ? esc(kv["место"]) : esc(dn) + " район") + " · " + fmtDist(D(p))));
+      const pr = kv["стоимость"]; L.push(`<div class="pc-box">${`<div class="pc-box-h">${PC_IC.ticket}<b>${!pr || /бесплатно/i.test(pr) ? "Вход свободный" : "Вход: " + esc(pr)}</b></div>`}</div>`);
+    }
+    if (k === "deal") {
+      const disc = kv["скидка"], pr = kv["цена"], pm = pr && pr.match(/^(.+?)\s*→\s*(.+)$/);
+      if (disc || pr) L.push(`<div class="pc-deal">${pm ? `<s>${esc(pm[1])}</s><b>${esc(pm[2])}</b>` : pr ? `<b>${esc(pr)}</b>` : ""}${disc ? `<em style="--c:${col}">${esc(disc)}</em>` : ""}</div>`);
+      if (t.until) L.push(pcLine("tag", esc(t.until), "acc"));
+      if (kv["место"]) L.push(pcLine("pin", esc(kv["место"]) + " · " + fmtDist(D(p))));
+    }
+    if (k === "lost") { if (kv["где"]) L.push(pcLine("pin", "Где: " + esc(kv["где"]))); if (kv["приметы"]) L.push(pcLine("tag", "Приметы: " + esc(kv["приметы"]))); if (kv["когда"]) L.push(pcLine("clock", "Потеряно: " + esc(kv["когда"]))); if (kv["вознаграждение"]) L.push(pcLine("money", "Вознаграждение: " + esc(kv["вознаграждение"]), "acc")); }
+    if (k === "found") { if (kv["приметы"]) L.push(pcLine("tag", "Приметы: " + esc(kv["приметы"]))); if (kv["где"]) L.push(pcLine("pin", "Где: " + esc(kv["где"]))); if (kv["когда"]) L.push(pcLine("clock", "Найдено: " + esc(kv["когда"]))); }
+    if (k === "ad") { const pr = kv["цена"]; if (pr) L.push(pcLine("money", /бесплатно/i.test(pr) ? "Бесплатно" : esc(pr), "acc")); if (t.until && !st.done) L.push(pcLine("clock", esc(t.until))); }
+    if (k === "talk") L.push(pcLine("cmt", `${p.comments || 0} ${plural(p.comments || 0, "комментарий", "комментария", "комментариев")} · ${p.likes || 0} ${plural(p.likes || 0, "реакция", "реакции", "реакций")}`, "acc"));
+    return L.join("");
+  }
+  // главная кнопка и маленькие кнопки справа
+  function pcActions(p, t, st) {
+    const k = p.category, cfg = PC_CFG[k] || PC_CFG.talk, e = p.event, mine = user && user.id === p.user_id;
+    let main = `<button type="button" class="btn btn-main" data-act="open">${cfg.go}</button>`;
+    if (st.done) main = `<button type="button" class="btn pc-done" disabled>${cfg.done(st)}</button>`;
+    else if (k === "meetup" && e) {
+      const host = mine || (user && (e.host_id === user.id || e.cohost_id === user.id));
+      main = host ? `<button type="button" class="btn btn-main" data-act="manage">Управлять встречей</button>`
+        : e.joined ? `<button type="button" class="btn btn-main" data-act="chat">Открыть чат</button>`
+        : e.capacity && e.members >= e.capacity ? `<button type="button" class="btn pc-done" disabled>Нет свободных мест</button>`
+        : `<button type="button" class="btn btn-main" data-act="join">Присоединиться</button>`;
+    } else if (mine) main = `<button type="button" class="btn btn-main" data-act="open">Подробнее</button>`;
+    else if (k === "lost" || k === "found" || k === "talk") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
+    const side = k === "event" ? `<button type="button" class="pc-ib" data-act="route" aria-label="Маршрут">${PC_IC.route}</button><button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>`
+      : `<button type="button" class="pc-ib" data-act="share" aria-label="Поделиться">${PC_IC.share}</button>`;
+    // автор: изменить, добавить фото, закрыть; остальные — подтвердить или сообщить об устранении происшествия
+    const links = [];
+    if (mine) {
+      links.push(`<button type="button" data-act="edit">${PC_IC.edit}Изменить</button>`);
+      if (!pcPhotos(p).length) links.push(`<button type="button" data-act="edit">${PC_IC.photo}Добавить фото</button>`);
+      if (cfg.close && !(st.ended && !st.closed)) links.push(`<button type="button" data-act="close">${st.closed ? "Вернуть в актуальные" : cfg.close}</button>`);
+    } else if (k === "incident" && !st.done && user) {
+      links.push(`<button type="button" data-act="confirm">Еще актуально</button><button type="button" data-act="fixed">Уже устранено</button>`);
+    }
+    return `<div class="pc-acts">${main}${side}</div>${links.length ? `<div class="pc-links">${links.join("")}</div>` : ""}`;
+  }
+  function postSheetHtml(p) {
+    const c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff3b5c" : c.c, t = pcParse(p), st = pcState(p, t), ph = pcPhotos(p), m = ph[0], cfg = PC_CFG[p.category] || {};
+    const blur = m && shieldFor(m, p.user_id) && !pcRevealed.has(m.id || m.url);
+    const media = m ? `<button type="button" class="pc-media${blur ? " blur" : ""}" data-pc-gal aria-label="${blur ? "Показать фото" : "Открыть фото"}">
+        <img src="${esc(m.thumb || m.url)}" alt="" decoding="async" loading="lazy" data-pc-img>${blur ? `<span class="pc-veil">${PC_IC.eye}<i>Показать</i></span>` : ""}${ph.length > 1 ? `<span class="pc-more">+${ph.length - 1}</span>` : ""}</button>` : "";
+    const status = cfg.st ? `<span class="pc-st${st.done ? " done" : ""}">${cfg.st[st.done ? 1 : 0]}</span>` : st.done ? `<span class="pc-st done">${(cfg.done || (() => "Завершено"))(st)}</span>` : "";
+    return `<div class="mc-grab"></div>
+      <div class="pc-top"><span class="pc-cat" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}${p.is_sos ? "SOS" : c.n}</span>${status}<span class="pc-meta">${fmtDist(D(p))} · ${timeAgo(p.created_at)}</span><button type="button" class="pc-x" id="mcX" aria-label="Закрыть">${PC_IC.x}</button></div>
+      <div class="pc-body${st.done ? " done" : ""}" style="--c:${col}"><div class="pc-tx"><b translate="no">${esc(t.title)}</b>${t.desc ? `<p translate="no">${esc(t.desc)}</p>` : ""}</div>${media}</div>
+      ${(() => { const info = pcInfo(p, t, st, col); return info ? `<div class="pc-info" style="--c:${col}">${info}</div>` : ""; })()}
+      <div class="pc-foot"><button type="button" class="pc-author" data-user="${p.user_id}">${ava(p.author, col)}<span translate="no">${esc(p.author.nickname || p.author.name)}</span></button><span class="pc-stats"><span>${PC_IC.heart}${p.likes || 0}</span><span>${PC_IC.cmt}${p.comments || 0}</span></span></div>
+      ${pcActions(p, t, st)}`;
+  }
   function selectPost(p) {
     selId = p.id; syncMarkers();
-    const c = CATS[p.category] || CATS.talk, m = p.media && p.media[0], img = m && m.type === "image" && !shieldFor(m, p.user_id);
-    $("mapCard").innerHTML = `<div class="mc-grab"></div>
-      <div class="mc-top"><span class="mc-cat" style="--c:${c.c}">${c.e} ${c.n}</span><span class="mc-meta">${fmtDist(D(p))} · ${timeAgo(p.created_at)}</span><button class="x" id="mcX" aria-label="Закрыть">✕</button></div>
-      <div class="mc-body"><div class="th" style="${img ? `background-image:url('${esc(m.url)}')` : `background:${c.c}2b`}">${img ? "" : c.e}</div>
-        <div class="tx"><b translate="no">${esc(p.text)}</b><span><i translate="no">${esc(p.author.name)}</i>${p.media.length > 1 ? " · 📷 " + p.media.length : ""}</span></div></div>
-      <div class="mc-acts"><button class="btn btn-main" data-post="${p.id}">Открыть</button><a class="btn btn-ghost" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">Маршрут</a></div>`;
-    $("mapCard").classList.remove("hidden"); $("v-map").classList.add("carded");
+    const el = $("mapCard"); el.innerHTML = postSheetHtml(p); el.dataset.pid = p.id;
+    // фото не загрузилось — карточка становится текстовой
+    const img = el.querySelector("[data-pc-img]"); if (img) img.onerror = () => { const b = el.querySelector(".pc-media"); if (b) b.remove(); };
+    setSheet(false); el.classList.remove("hidden"); $("v-map").classList.add("carded");
     $("mcX").onclick = (e) => { e.stopPropagation(); hideMapCard(); };
   }
+  async function pcGallery(p) {
+    const ph = pcPhotos(p), m = ph[0]; if (!m) return;
+    if (shieldFor(m, p.user_id) && !pcRevealed.has(m.id || m.url)) {
+      if (!(await confirmSheet("Показать фото?", "Фото скрыто: оно может быть неприятным или еще проверяется модератором.", "Показать"))) return;
+      ph.forEach((x) => pcRevealed.add(x.id || x.url)); selectPost(p);
+    }
+    openMediaViewer((p.media || []).filter((x) => x.type === "image" || x.type === "video").map((x) => ({ type: x.type, url: x.url, poster: x.thumb })), 0);
+  }
   function hideMapCard() { $("mapCard").classList.add("hidden"); $("v-map").classList.remove("carded"); if (selId) { selId = null; if (mapReady) syncMarkers(); } }
-  $("mapCard").onclick = (e) => { const b = e.target.closest("[data-post]"); if (b) openPost(b.dataset.post); };
+  async function pcRefresh(id) { const np = await api.getPost(id).catch(() => cache.get(id)); if (np) { cache.set(id, np); if (selId === id) selectPost(np); } }
+  $("mapCard").onclick = async (e) => {
+    const p = cache.get($("mapCard").dataset.pid); let b;
+    if (!p) return;
+    if (e.target.closest("[data-pc-gal]")) return pcGallery(p);
+    if ((b = e.target.closest("[data-act]"))) {
+      const a = b.dataset.act;
+      if (a === "open") return openPost(p.id);
+      if (a === "share") return sharePost(p);
+      if (a === "comments") return openComments(p.id);
+      if (a === "route") return window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, "_blank", "noopener");
+      if (a === "save") { await doSave(p.id); return pcRefresh(p.id); }
+      if (a === "edit") return openCreate({ edit: p });
+      if (a === "close") { await toggleClosed(p); return pcRefresh(p.id); }
+      if (a === "join") { await doJoin(p.id); return pcRefresh(p.id); }
+      if (a === "manage") return meetingSheet(p.id);
+      if (a === "chat") { if (p.event && p.event.chat_id) return openConv(p.event.chat_id); chTab = "meet"; hist = []; return go("v-chats", false); }
+      if (a === "confirm" || a === "fixed") {
+        if (!requireAuth("Войдите, чтобы ответить")) return;
+        try { await api.addComment(p.id, a === "confirm" ? "✅ Подтверждаю: еще актуально" : "🟢 Сообщаю: уже устранено"); toast(a === "confirm" ? "Спасибо! Автор и соседи увидят подтверждение" : "Спасибо! Автор получит уведомление"); pcRefresh(p.id); }
+        catch (er) { toast(er.message); }
+        return;
+      }
+    }
+    if ((b = e.target.closest("[data-user]"))) return openUser(b.dataset.user);
+  };
   // свайп вниз закрывает карточку
   (() => { let y0 = null; const el = $("mapCard");
     el.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
     el.addEventListener("touchmove", (e) => { if (y0 == null) return; const dy = e.touches[0].clientY - y0; if (dy > 0) el.style.transform = `translateY(${dy}px)`; }, { passive: true });
-    el.addEventListener("touchend", (e) => { const dy = y0 == null ? 0 : e.changedTouches[0].clientY - y0; el.style.transform = ""; y0 = null; if (dy > 70) hideMapCard(); });
+    el.addEventListener("touchend", (e) => { const dy = y0 == null ? 0 : e.changedTouches[0].clientY - y0; el.style.transform = ""; y0 = null; if (dy > 70) hideMapCard(); else if (dy < -60 && el.dataset.pid) openPost(el.dataset.pid); });
   })();
   function focusPost(p) {
     pendingFocus = null; $("mapList").classList.add("hidden"); $("mapListBtn").textContent = "☰";
@@ -2315,28 +2904,102 @@
   }
   function renderMapList() {
     const list = (mapReady ? inView() : mapPosts).sort((a, b) => D(a) - D(b));
-    $("mapList").innerHTML = '<div class="lbl">На экране, по расстоянию</div>' + (list.length ? list.map(rowPost).join("") : '<div class="empty"><b>Пусто</b>В видимой области нет публикаций. Отдалите карту или смените категорию.</div>');
+    $("mapList").innerHTML = '<div class="lbl">На карте, по расстоянию</div>' + (list.length ? list.map(rowPost).join("") : '<div class="empty"><b>Пусто</b>В видимой области нет публикаций. Отдалите карту или смените категорию.</div>');
   }
   $("mapList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (b) openPost(b.dataset.post); };
 
-  /* picker */
-  let pick = null;
+  /* =====================================================
+     выбор места: карта NEAR, метка в центре, поиск, адрес
+     ===================================================== */
+  let pick = null, pickTitle = "Выберите место", pickOkAllowed = false, pickRevT = null, pickSeq = 0, pickName = "";
+  const GEO = "https://nominatim.openstreetmap.org/";
+  const geoCache = new Map();
+  // адрес по точке (OpenStreetMap); без адреса — район
+  async function reverseAddr(lat, lng) {
+    const key = lat.toFixed(4) + "," + lng.toFixed(4);
+    if (geoCache.has(key)) return geoCache.get(key);
+    try {
+      const r = await fetch(`${GEO}reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=ru`, { headers: { Accept: "application/json" } });
+      if (!r.ok) throw new Error();
+      const j = await r.json(), a = j.address || {};
+      const street = [a.road || a.pedestrian || a.footway, a.house_number].filter(Boolean).join(", ");
+      const res = { name: j.name && j.name !== a.road ? j.name : "", street };
+      geoCache.set(key, res); return res;
+    } catch (e) { return null; }
+  }
+  function pickSetAddr(c, name, street) {
+    const dn = nearestDistrict({ lat: c.lat, lng: c.lng }), d = pos.real ? N.dist(pos, { lat: c.lat, lng: c.lng }) : null;
+    $("pickAddr").textContent = name || street || (dn ? dn + " район" : "Алматы");
+    $("pickHint").textContent = [name && street ? street : "", dn ? dn + " район, Алматы" : "Алматы", d != null ? fmtDist(d) + " от вас" : ""].filter(Boolean).join(" · ");
+  }
+  function pickMoved() {
+    const c = pick.getCenter(); pickOkAllowed = true; $("pickOk").disabled = false;
+    pickSetAddr(c, pickName, ""); clearTimeout(pickRevT);
+    const seq = ++pickSeq;
+    pickRevT = setTimeout(async () => { const r = await reverseAddr(c.lat, c.lng); if (seq !== pickSeq || !r) return; pickSetAddr(c, pickName || r.name, r.street); pick._addr = { name: pickName || r.name, street: r.street }; }, 600);
+  }
   async function openPicker(center) {
     go("sv-pick");
+    $("pickTitle").textContent = pickTitle; pickTitle = "Выберите место";
+    $("pickQ").value = ""; $("pickRes").classList.add("hidden"); $("pickQx").classList.add("hidden"); pickName = "";
+    // уже выбранная точка или ваша реальная геолокация — можно подтвердить сразу; центр города — нет
+    const has = !!(cr.loc) || pos.real;
+    pickOkAllowed = has; $("pickOk").disabled = !has;
+    $("pickAddr").textContent = has ? "…" : "Выберите точку"; $("pickHint").textContent = has ? "" : "Передвиньте карту или найдите адрес";
     let style;
-    try { await loadML(); style = await mapStyle(mapTheme); } catch (e) { toast("Карта не загрузилась. Проверьте интернет."); back(); return; }
+    try { await loadML(); style = await mapStyle(mapTheme); } catch (e) { toast("Карта не загрузилась. Проверьте интернет и попробуйте еще раз"); back(); return; }
+    const start = cr.loc || center;
     if (!pick) {
-      pick = new maplibregl.Map({ container: "pickMap", style, center: [center.lng, center.lat], zoom: 16, minZoom: 9, dragRotate: false, touchPitch: false, attributionControl: { compact: true } });
+      pick = new maplibregl.Map({ container: "pickMap", style, center: [start.lng, start.lat], zoom: 16, minZoom: 9, dragRotate: false, touchPitch: false, attributionControl: { compact: true } });
       pick.touchZoomRotate.disableRotation();
-      pick.on("move", () => { const c = pick.getCenter(); $("pickHint").textContent = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
-    } else pick.jumpTo({ center: [center.lng, center.lat], zoom: 16 });
+      pick.on("dragstart", () => { pickName = ""; });
+      pick.on("moveend", (e) => { if (e.originalEvent || e.byUser) pickMoved(); });
+    } else pick.jumpTo({ center: [start.lng, start.lat], zoom: 16 });
     setTimeout(() => pick.resize(), 80);
+    if (has) { const c = { lat: start.lat, lng: start.lng }; if (cr.loc && cr.loc.addr) { $("pickAddr").textContent = cr.loc.addr; pickSetAddr(c, cr.loc.addr, ""); } else { pickSetAddr(c, "", ""); reverseAddr(c.lat, c.lng).then((r) => r && pickSetAddr(c, r.name, r.street)); } }
   }
+  // поиск адреса и заведений в Алматы
+  let pickQT = null;
+  $("pickQ").oninput = () => {
+    const q = $("pickQ").value.trim(); $("pickQx").classList.toggle("hidden", !q); clearTimeout(pickQT);
+    if (q.length < 3) { $("pickRes").classList.add("hidden"); return; }
+    pickQT = setTimeout(async () => {
+      $("pickRes").classList.remove("hidden"); $("pickRes").innerHTML = '<div class="pk-msg">Ищем...</div>';
+      try {
+        const r = await fetch(`${GEO}search?format=jsonv2&q=${encodeURIComponent(q)}&limit=6&accept-language=ru&viewbox=76.70,43.45,77.15,43.10&bounded=1&addressdetails=1`, { headers: { Accept: "application/json" } });
+        if (!r.ok) throw new Error();
+        const list = await r.json();
+        if ($("pickQ").value.trim() !== q) return;
+        $("pickRes").innerHTML = list.length ? list.map((x, i) => { const a = x.address || {}, nm = x.name || [a.road, a.house_number].filter(Boolean).join(", ") || x.display_name.split(",")[0];
+          const sub = [a.road && nm !== a.road ? [a.road, a.house_number].filter(Boolean).join(", ") : "", a.suburb || a.city_district || ""].filter(Boolean).join(" · ");
+          return `<button type="button" data-i="${i}"><b>${esc(nm)}</b><span>${esc(sub || "Алматы")}</span></button>`; }).join("") : '<div class="pk-msg">Ничего не нашли. Передвиньте карту к нужному месту</div>';
+        $("pickRes")._list = list;
+      } catch (e) { $("pickRes").innerHTML = '<div class="pk-msg">Поиск сейчас недоступен. Выберите место на карте</div>'; }
+    }, 500);
+  };
+  $("pickQx").onclick = () => { $("pickQ").value = ""; $("pickQx").classList.add("hidden"); $("pickRes").classList.add("hidden"); };
+  $("pickRes").onclick = (e) => {
+    const b = e.target.closest("[data-i]"); if (!b || !pick) return;
+    const x = ($("pickRes")._list || [])[+b.dataset.i]; if (!x) return;
+    pickName = b.querySelector("b").textContent; $("pickRes").classList.add("hidden"); $("pickQ").blur();
+    pick.jumpTo({ center: [+x.lon, +x.lat], zoom: 17 }); pickMoved();
+  };
+  $("pickLoc").onclick = async () => {
+    try { const g = await getGeo(true); pickName = ""; if (pick) { pick.jumpTo({ center: [g.lng, g.lat], zoom: 17 }); pickMoved(); } }
+    catch (e) { toast("Не удалось определить местоположение. Включите геолокацию или выберите точку на карте"); }
+  };
   $("pickBack").onclick = back;
-  $("pickOk").onclick = () => { if (pick) { const c = pick.getCenter(); cr.loc = { lat: c.lat, lng: c.lng, how: "map" }; renderLoc(); } back(); };
+  // подтверждаем только выбранную точку (не центр города по умолчанию)
+  $("pickOk").onclick = () => {
+    if (!pick || !pickOkAllowed) return;
+    const c = pick.getCenter(), ad = pick._addr || {}, addr = ad.name || ad.street || "";
+    cr.loc = { lat: c.lat, lng: c.lng, how: "map", addr };
+    if (ad.name && FORM[cr.type] && FORM[cr.type].place && !$("crPlace").value.trim()) $("crPlace").value = ad.name;
+    renderLoc(); saveDraft(); back();
+  };
 
 /* ===== 60-discover.js ===== */
-  /* =====================================================
+/* =====================================================
      DISCOVER (реальные данные)
      ===================================================== */
   let wide = null, wideAt = 0;
@@ -2489,7 +3152,8 @@
   async function renderNotifs() {
     $("nfList").innerHTML = '<div class="spin"></div>';
     try {
-      const list = await api.notifications();
+      // v15: заявки в друзья не показываем — друзей в NEAR нет
+      const list = (await api.notifications()).filter((n) => !String(n.type || "").startsWith("friend"));
       const unread = list.filter((n) => !n.read).length;
       $("nfSub").textContent = unread ? unread + " новых" : "все прочитано";
       const ic = { like: "♥", likes: "♥", comment: "💬", comments: "💬", join: "🎉", event_members: "🎉", friend_request: "👋", friend_accept: "🤝", post_hidden: "🛡", sos_closed: "✅", appeal: "⚖️", reply: "↩️" };
@@ -2506,7 +3170,7 @@
   $("nfList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; if (b.dataset.actor) { if (b.dataset.actor) openUser(b.dataset.actor); return; } if (b.dataset.post) openPost(b.dataset.post); };
 
 /* ===== 70-profile.js ===== */
-  /* =====================================================
+/* =====================================================
      PROFILE
      ===================================================== */
   // SEC-06: настройки хранятся отдельно для каждого аккаунта (и для гостя)
@@ -2517,7 +3181,7 @@
     PREFS_KEY = prefsKey();
     Object.keys(prefs).forEach((k) => delete prefs[k]);
     try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY)) || (user ? {} : JSON.parse(localStorage.getItem("near_prefs") || "{}"))); } catch (e) {}
-    mapMode = prefs.map_mode === "radius" ? "radius" : "screen";
+    mapMode = "screen"; // v15: карта показывает публикации в видимой области, переключателя нет
     qa("#mapMode [data-mm]").forEach((x) => x.classList.toggle("on", x.dataset.mm === mapMode));
     loadFeedPrefs(); loadMapFilters();
   }
@@ -2836,35 +3500,19 @@
     catch (e) { $("uBody").innerHTML = `<div class="empty"><b>Не открылось</b>${esc(e.message)}</div>`; }
   }
   function renderUser(u) {
-    const fs = u.friendship;
-    const fBtn = u.blocked ? "" : fs === "friends" ? `<button class="btn btn-ghost" id="uFriend">✓ В друзьях</button>`
-      : fs === "requested" ? `<button class="btn btn-ghost" id="uFriend">⏳ Заявка отправлена</button>`
-      : fs === "incoming" ? `<button class="btn btn-main" id="uFriend">✓ Принять заявку</button>`
-      : `<button class="btn btn-main" id="uFriend">➕ Добавить в друзья</button>`;
-    $("uSub").textContent = fs === "friends" ? "ваш друг" : "";
+    // v15: друзей в NEAR нет — только отзывы, жалоба и блокировка
+    $("uSub").textContent = "";
     $("uBody").innerHTML = `<div class="up"><span class="ava-w big">${ava(u)}${isOnline(u) ? '<i class="on-dot"></i>' : ""}</span><b translate="no">@${esc(u.nickname || u.name)}${vBadge(u)}</b>${u.verified ? '<div class="vlabel">✓ Почта подтверждена</div>' : ""}${seenText(u) ? `<div class="seen${isOnline(u) ? " on" : ""}">${seenText(u)}</div>` : ""}${u.bio ? `<div class="ph-bio">${esc(u.bio)}</div>` : ""}<div class="d">${u.district ? "📍 " + esc(u.district) + " район · " : ""}в NEAR с ${dfmt(u.created_at || Date.now(), { day: "numeric", month: "long", year: "numeric" })}</div>
       ${u.instagram ? `<a class="insta" href="https://instagram.com/${esc(u.instagram)}" target="_blank" rel="noopener">📷 @${esc(u.instagram)}</a>` : ""}</div>
-      <div class="up-stats"><div><b>${u.posts}</b><br><span>публикаций</span></div><div><b>${u.friends}</b><br><span>друзей</span></div></div>
+      <div class="up-stats"><div><b>${u.posts}</b><br><span>публикаций</span></div></div>
       <div id="uRep">${repSkeleton()}</div>
-      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts">${fBtn}<button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button><button class="iconbtn" id="uMore">⋯</button></div>`}
-      ${fs === "incoming" && !u.blocked ? `<button class="more" id="uDecline">Отклонить заявку</button>` : ""}
+      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts"><button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button><button class="iconbtn" id="uMore">⋯</button></div>`}
       ${user && user.is_mod && user.id !== u.id ? `<button class="more" id="uBan">🛡 Открыть в NEAR Shield</button>` : ""}
       <div class="lbl">Публикации</div><div id="uPosts"><div class="spin"></div></div>`;
     const reload = () => openUser(u.id);
     if ($("uBan")) $("uBan").onclick = async () => { await ShieldAdmin.open(); ShieldAdmin.card(u.id); };
     loadRep($("uRep"), u.id, false);
     if ($("uUnblock")) $("uUnblock").onclick = async () => { try { await api.unblock(u.id); toast("Разблокирован(а)"); wide = null; feedDirty = true; reload(); } catch (e) { toast(e.message); } };
-    if ($("uFriend")) $("uFriend").onclick = async () => {
-      if (!requireAuth("Войдите, чтобы добавлять друзей")) return;
-      try {
-        if (fs === "none") { await api.sendFriendRequest(u.id); toast("👋 Заявка отправлена"); }
-        else if (fs === "incoming") { await api.acceptFriend(u.id); toast("🤝 Теперь вы друзья"); }
-        else if (fs === "requested") { if (!(await confirmSheet("Отменить заявку?", "Заявка в друзья будет удалена.", "Отменить заявку"))) return; await api.removeFriend(u.id); toast("Заявка отменена"); }
-        else if (fs === "friends") { if (!(await confirmSheet("Удалить из друзей?", u.name + " исчезнет из списка друзей. Переписка сохранится.", "Удалить", true))) return; await api.removeFriend(u.id); toast("Удален(а) из друзей"); }
-        reload(); refreshChatBadge();
-      } catch (e) { toast(e.message); }
-    };
-    if ($("uDecline")) $("uDecline").onclick = async () => { try { await api.removeFriend(u.id); toast("Заявка отклонена"); reload(); refreshChatBadge(); } catch (e) { toast(e.message); } };
     if ($("uMsg")) $("uMsg").onclick = () => openReviews(u.id, "@" + (u.nickname || u.name));
     if ($("uMore")) $("uMore").onclick = () => {
       openSheet(u.name, `<button class="opt-row" id="umRep">⚑ Пожаловаться на пользователя<span>›</span></button><button class="opt-row" id="umBlock" style="color:#ff8a95">🚫 Заблокировать<span></span></button>`);
@@ -3006,36 +3654,81 @@
   }
 
 /* ===== 80-chat.js ===== */
-  /* =====================================================
+/* =====================================================
      ОБЩИЕ ЧАТЫ (город, район, встреча) и друзья. Личных сообщений нет (v14.8).
      ===================================================== */
-  let chTab = "chats", chatSeen = -1, convId = null, convInfo = null, replyTo = null;
-  qa("#chSeg [data-t]").forEach((b) => (b.onclick = () => { chTab = b.dataset.t; qa("#chSeg button").forEach((x) => x.classList.toggle("on", x === b)); renderChats(); }));
+  let chTab = "general", chatSeen = -1, convId = null, convInfo = null, replyTo = null, genRoom = null, meetOld = false;
+  const meetCache = new Map();
+  qa("#chSeg [data-t]").forEach((b) => (b.onclick = () => { if (chTab === b.dataset.t) return; chTab = b.dataset.t; renderChats(); }));
+  $("chBell").onclick = () => $("bellBtn").click();
+  $("chPin").onclick = () => showRules();
   const shortTime = (iso) => { const d = new Date(iso), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : dfmt(d, { day: "numeric", month: "short" }); };
-  const CHAT_ICO = { city: "🏙️", district: "🏘️", meeting: "🤝" };
-  const chatRow = (c) => `<button class="u-row chat-row${c.unread ? " unread-row" : ""}" data-conv="${c.id}"><span class="chat-ico k-${c.kind}">${CHAT_ICO[c.kind] || "💬"}</span>
-    <div class="tx"><b translate="no">${esc(c.title)}</b><span>${c.last_text ? `<i translate="no">@${esc(c.last_nick || "")}</i>: <span translate="no">${esc(c.last_text)}</span>` : c.kind === "city" ? "Городское сообщество" : c.kind === "district" ? "Соседи вашего района" : "Чат участников встречи"}</span></div>
-    <div class="meta">${c.last_message_at ? `<small>${shortTime(c.last_message_at)}</small>` : ""}${c.unread ? `<span class="badge-n">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}</div></button>`;
-  async function renderChats() {
-    const box = $("chBody");
-    if (!user) { box.innerHTML = `<div class="empty"><b>Общие чаты</b>Городской чат, чат района и чаты встреч — после входа<br><button class="btn btn-main mt12" id="chLogin">Войти</button></div>`; $("chLogin").onclick = () => showAuth("login"); return; }
-    if (!box.children.length || box.querySelector(".empty")) box.innerHTML = '<div class="spin"></div>';
-    try {
-      const rq = await api.friendRequests();
-      $("reqBadge").textContent = rq.incoming.length; $("reqBadge").classList.toggle("hidden", !rq.incoming.length);
-      if (chTab === "chats") {
-        const list = await api.chatList();
-        box.innerHTML = (list.length ? list.map(chatRow).join("") : `<div class="empty"><b>Чатов пока нет</b>Выберите район в профиле или вступите во встречу</div>`)
-          + (!user.district ? `<button class="req-strip" data-open="sv-settings">🏘️ Укажите район в профиле — откроется чат соседей ›</button>` : "");
-      } else {
-        const fr = await api.friends();
-        box.innerHTML = (rq.incoming.length ? '<div class="lbl">Заявки в друзья</div>' + rq.incoming.map((u) => `<div class="u-row" data-user="${u.id}">${ava(u)}<div class="tx"><b translate="no">@${esc(u.nickname || u.name)}</b><span>хочет добавить вас в друзья</span></div><button class="pill-btn" data-accept="${u.id}">✓ Принять</button><button class="pill-btn ghost" data-decline="${u.id}" aria-label="Отклонить">✕</button></div>`).join("") : "")
-          + '<div class="lbl mt12">Друзья</div>' + (fr.length ? fr.map((u) => `<div class="u-row" data-user="${u.id}"><span class="ava-w">${ava(u)}</span><div class="tx"><b translate="no">@${esc(u.nickname || u.name)}${vBadge(u)}</b><span>${u.district ? esc(u.district) : "Алматы"}</span></div></div>`).join("")
-            : '<div class="empty-mini">Друзей пока нет. Добавить можно из профиля участника встречи или автора публикации</div>')
-          + '<button class="search mt12" data-open="sv-find">🔍 Найти по никнейму</button>';
-      }
-    } catch (e) { box.innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}<br><button class="btn btn-main mt12" id="chRetry">Повторить</button></div>`; $("chRetry").onclick = renderChats; }
+  const CH_IC = { city: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18zM6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4"/></svg>', district: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>', meeting: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>' };
+  const firstLine = (t) => String(t || "").split("\n")[0].trim() || "Чат";
+  // "Сегодня, 19:00", "Завтра, 10:00", "2 декабря, 18:00"
+  function whenTx(iso) {
+    const d = new Date(iso), n = new Date(), t = d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
+    const dd = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / 86400e3);
+    return (dd === 0 ? "Сегодня" : dd === 1 ? "Завтра" : dd === -1 ? "Вчера" : dfmt(d, { day: "numeric", month: "long" })) + ", " + t;
   }
+  const meetEnded = (p) => !p || !p.event || p.status === "closed" || p.event.status === "cancelled" || (p.event.ends_at ? new Date(p.event.ends_at) : new Date(new Date(p.event.starts_at).getTime() + 3 * 3600e3)) < Date.now();
+  async function meetPost(c) {
+    if (!c.post_id) return null;
+    if (meetCache.has(c.post_id)) return meetCache.get(c.post_id);
+    const p = await api.getPost(c.post_id).catch(() => null); if (p) meetCache.set(c.post_id, p); return p;
+  }
+  function meetRow(c, p) {
+    const e = p && p.event, ic = e && e.meet_cat && MEET_IC[e.meet_cat] ? MEET_IC[e.meet_cat] : CH_IC.meeting;
+    const host = (c.role && ["host", "cohost"].includes(c.role)) || (p && user && (p.user_id === user.id || (e && e.host_id === user.id)));
+    const cnt = e ? `${meetCount(e)}${e.capacity ? "/" + meetTotal(e) : ""} ${plural(meetTotal(e) || meetCount(e), "участник", "участника", "участников")}` : "";
+    return `<button class="mt-row${c.unread ? " unread" : ""}" data-conv="${c.id}"><span class="mt-ic">${ic}</span>
+      <span class="mt-tx"><b translate="no">${esc(firstLine(c.title))}</b><span><i class="${host ? "org" : ""}">${host ? "Организатор" : "Участник"}</i>${cnt ? " · " + cnt : ""}</span>
+        ${e ? `<span class="mt-when"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>${whenTx(e.starts_at)}</span>` : ""}<span class="mt-last" translate="no">${c.last_text ? `${esc(c.last_nick || "")}: ${esc(c.last_text)}` : "Начните общение с участниками"}</span></span>
+      ${c.unread ? `<span class="badge-n">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}</button>`;
+  }
+  function setChMode() {
+    qa("#chSeg button").forEach((x) => x.classList.toggle("on", x.dataset.t === chTab));
+    const gen = chTab === "general" && !!user;
+    $("v-chats").classList.toggle("gen", gen); $("chGeneral").classList.toggle("hidden", !gen); $("chBody").classList.toggle("hidden", gen);
+  }
+  async function renderChats() {
+    setChMode();
+    const box = $("chBody");
+    if (!user) { box.innerHTML = `<div class="empty"><b>Общий чат и чаты встреч</b>Общайтесь с соседями и участниками встреч после входа<br><button class="btn btn-main mt12" id="chLogin">Войти</button></div>`; $("chLogin").onclick = () => showAuth("login"); return; }
+    try {
+      const list = await api.chatList();
+      const meets = list.filter((c) => c.kind === "meeting"), mu = meets.reduce((t, c) => t + (c.unread || 0), 0);
+      $("meetBadge").textContent = mu > 99 ? "99+" : mu; $("meetBadge").classList.toggle("hidden", !mu);
+      if (chTab === "general") return renderGeneral(list);
+      if (chTab === "meet") {
+        if (!box.querySelector(".mt-row")) box.innerHTML = '<div class="spin"></div>';
+        const posts = await Promise.all(meets.map(meetPost));
+        const rows = meets.map((c, i) => ({ c, p: posts[i] })), act = rows.filter((r) => !meetEnded(r.p)), old = rows.filter((r) => meetEnded(r.p));
+        if (chTab !== "meet") return;
+        box.innerHTML = (act.length ? `<div class="mt-h"><b>Активные встречи</b><span>${act.length}</span></div>` + act.map((r) => meetRow(r.c, r.p)).join("")
+          : `<div class="empty mt-empty"><b>Активных встреч нет</b>Вступите во встречу или создайте свою — чат участников появится здесь<div class="row2 mt12"><button class="btn btn-ghost" id="mtFind">Найти встречу</button><button class="btn btn-main" id="mtNew">Создать</button></div></div>`)
+          + (old.length ? `<button class="mt-old" id="mtOld"><span class="mt-ic sm">${CH_IC.meeting}</span><span><b>Завершенные встречи</b><em>${old.length} ${plural(old.length, "чат", "чата", "чатов")}</em></span><i class="${meetOld ? "open" : ""}">›</i></button>${meetOld ? old.map((r) => meetRow(r.c, r.p)).join("") : ""}` : "");
+        if ($("mtOld")) $("mtOld").onclick = () => { meetOld = !meetOld; renderChats(); };
+        if ($("mtFind")) $("mtFind").onclick = () => { feedCat = "meetup"; $("cats").innerHTML = chipsHtml("meetup"); hist = []; go("v-feed", false); loadFeed(); };
+        if ($("mtNew")) $("mtNew").onclick = () => openCreate({ type: "meetup" });
+        return;
+      }
+    } catch (e) { box.classList.remove("hidden"); $("chGeneral").classList.add("hidden"); box.innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}<br><button class="btn btn-main mt12" id="chRetry">Повторить</button></div>`; $("chRetry").onclick = renderChats; }
+  }
+  // "Общий чат": чат города (и района, если указан) прямо во вкладке
+  function renderGeneral(list) {
+    const rooms = list.filter((c) => c.kind === "city" || c.kind === "district");
+    if (!genRoom || !rooms.some((c) => c.id === genRoom)) genRoom = (rooms.find((c) => c.kind === "city") || rooms[0] || {}).id;
+    const room = rooms.find((c) => c.id === genRoom);
+    $("chRooms").classList.toggle("hidden", rooms.length < 2);
+    $("chRooms").innerHTML = rooms.map((c) => `<button data-room="${c.id}" class="${c.id === genRoom ? "on" : ""}">${c.kind === "city" ? "Город" : "Мой район"}${c.unread && c.id !== genRoom ? `<span class="ch-cnt">${c.unread}</span>` : ""}</button>`).join("");
+    if (!room) { $("chRoom").innerHTML = ""; $("convSlot").innerHTML = '<div class="empty">Общий чат пока недоступен</div>'; return; }
+    $("chRoom").innerHTML = `<span class="ch-room-ic k-${room.kind}">${CH_IC[room.kind]}</span><div><b translate="no">${esc(firstLine(room.title))}</b><span>${room.kind === "city" ? "Городское сообщество" : "Соседи вашего района"}</span></div><button class="ch-room-m" id="chRoomMenu" aria-label="Меню чата">⋮</button>`;
+    $("chRoomMenu").onclick = () => { convInfo = room; $("convMenu").click(); };
+    if (convId === room.id && $("convSlot").contains($("convBody"))) { Conv.catchUp(); return; }
+    openConv(room.id, { embed: true, info: room });
+  }
+  $("chRooms").onclick = (e) => { const b = e.target.closest("[data-room]"); if (!b || b.dataset.room === genRoom) return; genRoom = b.dataset.room; renderChats(); };
   $("chBody").onclick = async (e) => {
     let b;
     if ((b = e.target.closest("[data-accept]"))) { try { await api.acceptFriend(b.dataset.accept); toast("🤝 Теперь вы друзья"); renderChats(); refreshChatBadge(); } catch (er) { toast(er.message); } return; }
@@ -3046,8 +3739,9 @@
   async function refreshChatBadge(notify) {
     if (!api || !user) { $("chatBadge").classList.add("hidden"); return; }
     try {
-      const [list, rq] = await Promise.all([api.chatList(), api.friendRequests()]);
-      const m = list.reduce((t, c) => t + (c.unread || 0), 0), n = Math.min(m, 99) + rq.incoming.length;
+      // на значке "Чаты" — только непрочитанные сообщения (заявки в друзья приходят в уведомления)
+      const list = await api.chatList();
+      const m = list.reduce((t, c) => t + (c.unread || 0), 0), n = Math.min(m, 99);
       $("chatBadge").textContent = n > 9 ? "9+" : n; $("chatBadge").classList.toggle("hidden", !n);
       if (notify && chatSeen >= 0 && m > chatSeen && cur() !== "sv-conv" && prefOn("n_msg")) Sound.play("message");
       chatSeen = m;
@@ -3081,33 +3775,59 @@
     async catchUp() { if (!convId) return; const id = convId; const rows = await api.chatPage(id).catch(() => null); if (!rows || convId !== id) return; rows.forEach((m) => this.msgs.set(m.id, m)); render(true); api.chatRead(id).catch(() => {}); },
     statusChanged() {}, onRow() { this.catchUp(); }
   };
-  async function openConv(cid) {
+  // тело переписки одно: показываем его во вкладке "Общий чат" или на отдельном экране
+  function mountConv(embed) { const t = embed ? $("convSlot") : $("sv-conv"); if ($("convBody").parentNode !== t) t.appendChild($("convBody")); }
+  async function openConv(cid, { embed = false, info = null } = {}) {
     if (!requireAuth("Войдите, чтобы открыть чат", { t: "chat", a: cid })) return;
-    go("sv-conv"); Conv.reset(); convId = cid; replyTo = null; $("cvReply").classList.add("hidden");
+    if (!embed) go("sv-conv");
+    mountConv(embed); Conv.reset(); convId = cid; replyTo = null; $("cvReply").classList.add("hidden");
     $("convMsgs").innerHTML = '<div class="spin"></div>';
-    const list = await api.chatList().catch(() => []);
-    convInfo = list.find((c) => c.id === cid) || { id: cid, title: "Чат", kind: "city" };
-    $("convWho").innerHTML = `<span class="chat-ico k-${convInfo.kind}">${CHAT_ICO[convInfo.kind] || "💬"}</span><div><b translate="no">${esc(convInfo.title)}</b><small>${convInfo.kind === "city" ? "Городское сообщество" : convInfo.kind === "district" ? "Чат района" : "Участники встречи"}</small></div>`;
-    try { const rows = await api.chatPage(cid); rows.forEach((m) => Conv.msgs.set(m.id, m)); render(true); api.chatRead(cid).catch(() => {}); refreshChatBadge(); }
+    if (!info) { const list = await api.chatList().catch(() => []); info = list.find((c) => c.id === cid); }
+    convInfo = info || { id: cid, title: "Чат", kind: "city" };
+    if (!embed) await convHeader();
+    try { const rows = await api.chatPage(cid); if (convId !== cid) return; rows.forEach((m) => Conv.msgs.set(m.id, m)); render(true); api.chatRead(cid).catch(() => {}); refreshChatBadge(); }
     catch (e) { $("convMsgs").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
     Conv.sub();
   }
+  // шапка чата встречи: дата, место, заполненность
+  async function convHeader() {
+    const c = convInfo, meet = c.kind === "meeting";
+    const p = meet ? await meetPost(c) : null, e = p && p.event;
+    const ic = meet ? (e && MEET_IC[e.meet_cat]) || CH_IC.meeting : CH_IC[c.kind] || CH_IC.city;
+    const sub = meet ? (e ? `${meetCount(e)}${e.capacity ? "/" + meetTotal(e) : ""} ${plural(meetTotal(e) || meetCount(e), "участник", "участника", "участников")}` : "Участники встречи") : c.kind === "city" ? "Городское сообщество" : "Чат района";
+    $("convWho").innerHTML = `<span class="ch-room-ic k-${c.kind}">${ic}</span><div><b translate="no">${esc(firstLine(c.title))}</b><small>${sub}</small></div>`;
+    const box = $("convMeet");
+    if (!meet || !e) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+    const dn = typeof nearestDistrict === "function" ? nearestDistrict(p) : null, pct = e.capacity ? Math.min(100, Math.round((meetCount(e) / meetTotal(e)) * 100)) : null;
+    box.innerHTML = `<div class="cm-row">${CR_IC.cal}<b>${whenTx(e.starts_at)}</b>${meetEnded(p) ? '<span class="cm-end">завершена</span>' : ""}</div>
+      <button class="cm-row cm-loc" id="cmLoc">${CR_IC.pin}<span>${dn ? esc(dn) + " район" : "Алматы"} · ${fmtDist(D(p))} от вас</span>${CR_IC.chev}</button>
+      ${pct != null ? `<div class="cm-bar"><div><span>Участники встречи</span><b>${meetCount(e)}/${meetTotal(e)}</b></div><i><s style="width:${pct}%"></s></i></div>` : `<div class="cm-bar"><div><span>Участники встречи</span><b>${meetCount(e)}</b></div></div>`}`;
+    box.classList.remove("hidden");
+    $("cmLoc").onclick = () => showOnMap(p.id);
+  }
+  // разделитель дней: "Сегодня", "Вчера", "28 ноября"
+  function dayTx(iso) { const d = new Date(iso), n = new Date(), dd = Math.round((new Date(n.toDateString()) - new Date(d.toDateString())) / 86400e3); return dd === 0 ? "Сегодня" : dd === 1 ? "Вчера" : dfmt(d, { day: "numeric", month: "long" }); }
   function render(scroll) {
     const box = $("convMsgs"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     const list = [...Conv.msgs.values()].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-    box.innerHTML = list.length ? list.map(bubble).join("") : '<div class="empty-mini">Сообщений пока нет. Начните разговор — вежливо и по делу 🙂</div>';
+    let day = "";
+    box.innerHTML = list.length ? list.map((m) => { const d = dayTx(m.created_at), sep = d !== day ? `<div class="day-sep"><span>${d}</span></div>` : ""; day = d; return sep + bubble(m); }).join("")
+      : '<div class="empty-mini">Сообщений пока нет. Начните разговор — вежливо и по делу 🙂</div>';
     if (scroll || atEnd) box.scrollTop = box.scrollHeight;
   }
+  // цвет имени — постоянный для каждого участника
+  const NICK_C = ["#ff5fa2", "#b07cff", "#4cc38a", "#3da5ff", "#ffb020", "#ff7a59", "#2ec4b6"];
+  const nickColor = (id) => { let h = 0; for (const ch of String(id || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return NICK_C[h % NICK_C.length]; };
   function bubble(m) {
-    const mine = user && m.sender_id === user.id, R = m.reactions || {};
+    const mine = user && m.sender_id === user.id, R = m.reactions || {}, col = nickColor(m.sender_id);
     const reacts = Object.keys(R).length ? `<div class="rx">${Object.entries(R).map(([e, n]) => `<button class="rx-b${(m.mine_reactions || []).includes(e) ? " on" : ""}" data-react="${m.id}" data-e="${e}" aria-label="${e} ${n}">${e} ${n}</button>`).join("")}</div>` : "";
+    const rnick = m.reply_nick && user && m.reply_nick === user.nickname ? "Вы" : m.reply_nick || "";
     return `<div class="gmsg${mine ? " mine" : ""}${m.pending ? " sending" : ""}" data-msg="${m.id}">
-      ${mine ? "" : `<button class="g-ava" data-user="${m.sender_id}" aria-label="@${esc(m.nickname || "")}">${ava({ name: m.nickname || "?", avatar_url: m.avatar_url })}</button>`}
-      <div class="g-b">${mine ? "" : `<b class="g-nick" data-user="${m.sender_id}" translate="no">@${esc(m.nickname || "")}</b>`}
-        ${m.reply_to ? `<div class="g-reply" translate="no"><b>@${esc(m.reply_nick || "")}</b> ${esc(m.reply_text || "")}</div>` : ""}
-        <div class="g-t" translate="no">${esc(m.text)}</div>
-        <div class="g-m">${m.mod_status === "pending" ? "🛡 на проверке · " : ""}${m.pending ? "🕓" : shortTime(m.created_at)}</div></div>
-      <button class="g-more" data-mmenu="${m.id}" aria-label="Действия с сообщением">⋯</button>${reacts}</div>`;
+      ${mine ? "" : `<button class="g-ava" data-user="${m.sender_id}" aria-label="${esc(m.nickname || "")}">${ava({ name: m.nickname || "?", avatar_url: m.avatar_url }, col)}</button>`}
+      <div class="g-b" data-mmenu="${m.id}">${mine ? "" : `<b class="g-nick" data-user="${m.sender_id}" style="color:${col}" translate="no">${esc(m.nickname || "")}</b>`}
+        ${m.reply_to ? `<div class="g-reply" translate="no"><b>${esc(rnick)}</b><span>${esc(m.reply_text || "")}</span></div>` : ""}
+        <div class="g-t" translate="no">${esc(m.text)}<span class="g-m">${m.mod_status === "pending" ? "на проверке · " : ""}${m.pending ? "🕓" : new Date(m.created_at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" })}${mine && !m.pending ? " ✓" : ""}</span></div></div>
+      ${reacts}</div>`;
   }
   $("convMsgs").onclick = async (e) => {
     let b;
@@ -3547,7 +4267,7 @@
   }));
 
 /* ===== 99-boot.js ===== */
-  /* =====================================================
+/* =====================================================
      BOOT
      ===================================================== */
   function fatal(msg) {
@@ -3580,7 +4300,7 @@
       // своя публикация прошла проверку файлов — появляется в ленте
       if (row && user && row.user_id === user.id) { feedDirty = true; if (cur() === "v-feed") loadFeed(); toast("✓ Публикация прошла проверку и опубликована"); return; }
       if (row && N.dist(pos, row) <= R && (!user || row.user_id !== user.id)) {
-        $("refreshBtn").classList.add("fresh"); toast(`${(CATS[row.category] || CATS.talk).e} Новая публикация рядом. Нажмите ↻`);
+        $("refreshBtn").classList.add("fresh"); toast("Новая публикация рядом. Нажмите \"Лента\", чтобы обновить");
         if (["incident", "event", "deal"].includes(row.category) && prefOn(row.category)) Sound.play(row.is_sos ? "sos" : "post");
       }
     }
@@ -3638,6 +4358,7 @@
     hideDemoSections();
     api.onAuth((u, ev) => {
       if (ev === "recovery") { showAuth("reset"); return; }
+      if (signupBusy || loginBusy) return;
       const was = user && user.id; user = u;
       if (u && !was) {
         loadPrefs();
@@ -3658,7 +4379,16 @@
     // GPS спрашиваем только по нажатию "Определить"; если разрешение уже есть — берем место сразу
     geoGranted().then((ok) => { if (!ok) return; useMyLocation(true).then((g) => { if (g) { loadFeed(); drawMe(); fitRadius(false); } }); });
     $("locName").textContent = "Центр Алматы"; geoBanner();
-    await loadFeed();
+    await Promise.race([loadFeed(), new Promise(r => setTimeout(r, 4500))]);
+    if (!document.body.classList.contains("authing")) {
+      const first = $("posts").querySelector(".gal-track");
+      if (first && first.children[0]) {
+        loadSlide(first.children[0]);
+        const im = first.children[0].querySelector("img");
+        if (im) im.loading = "eager";
+        if (im && !im.complete) await Promise.race([new Promise(r => { im.addEventListener("load", r, {once:true}); im.addEventListener("error", r, {once:true}); }), new Promise(r => setTimeout(r, 900))]);
+      }
+    }
     if (!isRecovery) maybeOnboard();
     refreshBadge(); refreshChatBadge();
     Live.start();
@@ -3667,6 +4397,14 @@
     Push.sync(true); pushInvite();
     Obs.track("app_open", { lang: I18N.lang, theme: document.documentElement.dataset.theme, source: (window.matchMedia && matchMedia("(display-mode: standalone)").matches) ? "pwa" : "web" });
   }
-  boot();
-  if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  const splashStart = performance.now();
+  boot().catch(e => fatal(N.ruError(e))).finally(() => {
+    clearTimeout(window.nearSplashTimer);
+    setTimeout(() => { const s = $("nearSplash"); if (s) { s.classList.add("done"); setTimeout(() => s.remove(), 260); } }, Math.max(0, 600 - (performance.now() - splashStart)));
+  });
+  if ("serviceWorker" in navigator) {
+    if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+      navigator.serviceWorker.getRegistrations().then(rs => Promise.all(rs.filter(r => r.active && r.active.scriptURL === new URL("sw.js", location.href).href).map(r => r.unregister()))).catch(() => {});
+    } else window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  }
 })();

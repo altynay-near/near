@@ -4,7 +4,9 @@
 //  3) проверка: синтаксис всех js (node --check) и простые правила (lint).
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-const root = new URL("..", import.meta.url).pathname;
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("..", import.meta.url));
+const errorText = e => [e.stdout?.toString(), e.stderr?.toString(), e.message].filter(Boolean).join("\n");
 const R = (p) => readFileSync(root + p, "utf8");
 let errors = 0;
 const fail = (m) => { console.error("✗ " + m); errors++; };
@@ -42,19 +44,20 @@ const ids = new Set([...html.matchAll(/id="([\w-]+)"/g)].map((m) => m[1]).concat
 const used = new Set([...app.matchAll(/\$\("([\w-]+)"\)/g)].map((m) => m[1]));
 [...used].filter((x) => !ids.has(x) && !/^(onb|onbCard|feedStale|feedTail|mv)$/.test(x)).forEach((x) => fail("нет элемента #" + x));
 // ESLint (если установлен): необъявленные переменные, повторы, недостижимый код
-const eslint = ["node_modules/.bin/eslint", "/opt/node22/lib/node_modules/eslint/bin/eslint.js"].map((p) => (p.startsWith("/") ? p : root + p)).find((p) => existsSync(p));
-if (eslint) { try { execFileSync(process.execPath, [eslint, "js/", "sw.js"], { cwd: root, stdio: "pipe" }); console.log("✓ eslint"); } catch (e) { fail("eslint:\n" + String(e.stdout || e.message)); } }
+const eslint = ["node_modules/eslint/bin/eslint.js", "/opt/node22/lib/node_modules/eslint/bin/eslint.js"].map((p) => (p.startsWith("/") ? p : root + p)).find((p) => existsSync(p));
+if (eslint) { try { execFileSync(process.execPath, [eslint, "js/app.js", "js/data.js", "js/i18n.js", "js/config.js", "sw.js"], { cwd: root, stdio: "pipe" }); console.log("✓ eslint"); } catch (e) { fail("eslint:\n" + errorText(e)); } }
 else console.log("· eslint не найден — пропускаем (npm i -D eslint)");
 // 4. PERF-01: минификация (esbuild). Исходники остаются как есть, страница подключает *.min.*
 //    Нет esbuild — копируем без сжатия, чтобы сайт работал одинаково.
 if (!errors) {
-  const esb = [root + "node_modules/esbuild/bin/esbuild", "/opt/npm-tools/node_modules/esbuild/bin/esbuild"].find((p) => existsSync(p));
+  let esb;
+  try { esb = await import("esbuild"); } catch (e) { if (e.code !== "ERR_MODULE_NOT_FOUND") throw e; }
   const MIN = [["js/config.js", "js/config.min.js"], ["js/i18n.js", "js/i18n.min.js"], ["js/data.js", "js/data.min.js"], ["js/app.js", "js/app.min.js"], ["css/app.css", "css/app.min.css"], ["css/near.css", "css/near.min.css"]];
   const { gzipSync } = await import("node:zlib");
   let a = 0, b = 0, ga = 0, gb = 0;
   for (const [src, out] of MIN) {
     try {
-      if (esb) execFileSync(esb, [root + src, "--minify", "--target=es2020,safari15", "--legal-comments=none", "--charset=utf8", "--sourcemap", "--outfile=" + root + out], { stdio: "pipe" });
+      if (esb) await esb.build({entryPoints:[root+src], outfile:root+out, minify:true, target:["es2020","safari15"], legalComments:"none", charset:"utf8", sourcemap:true, bundle:false});
       else writeFileSync(root + out, R(src));
     } catch (e) { fail("минификация " + src + ": " + String(e.stderr || e.message).split("\n").slice(0, 3).join(" ")); writeFileSync(root + out, R(src)); }
     a += Buffer.byteLength(R(src)); b += Buffer.byteLength(R(out)); ga += gzipSync(R(src)).length; gb += gzipSync(R(out)).length;

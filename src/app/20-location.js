@@ -1,4 +1,4 @@
-  /* =====================================================
+/* =====================================================
      LOCATION
      ===================================================== */
   function getGeo(highAcc = false) {
@@ -26,11 +26,15 @@
   $("locBtn").onclick = async () => {
     let places = []; try { places = user ? await api.placesList() : []; } catch (e) {}
     const cur = $("locName").textContent;
-    openSheet("Где смотреть?", `<button class="opt-row${pos.src === "gps" ? " on" : ""}" data-loc="me">📍 Мое местоположение<span>${pos.src === "gps" ? "✓" : ""}</span></button>`
+    openSheet("Где смотреть?", `<div class="lbl">Радиус</div><div class="rad-ch wide" id="lsRad">${[500, 1000, 3000, 5000, 10000].map((r) => `<button data-r="${r}" class="${R === r ? "on" : ""}">${fmtDist(r)}</button>`).join("")}</div>
+      <div class="lbl mt8">Сначала показывать</div><div class="rad-ch wide" id="lsSort">${[["new", "Новое"], ["near", "Ближе"], ["top", "Популярное"]].map(([k, t]) => `<button data-sort="${k}" class="${FS.sort === k ? "on" : ""}">${t}</button>`).join("")}</div>
+      <div class="lbl mt8">Место</div><button class="opt-row${pos.src === "gps" ? " on" : ""}" data-loc="me">📍 Мое местоположение<span>${pos.src === "gps" ? "✓" : ""}</span></button>`
       + (places.length ? '<div class="lbl mt8">Избранные места</div>' + places.map((p) => `<button class="opt-row${pos.src === "place" && pos.pid === p.id ? " on" : ""}" data-place="${p.id}"><span class="pl-n">⭐ <span translate="no">${esc(p.name)}</span> · ${fmtDist(p.radius)}${p.notify ? " · 🔔" : ""}</span><span>${pos.src === "place" && pos.pid === p.id ? "✓" : ""}</span></button>`).join("") : "")
       + (user ? `<button class="opt-row" data-addplace>＋ Сохранить ${pos.src === "city" ? "центр" : "это место"} в избранное<span>›</span></button>` : "")
       + '<div class="lbl mt8">Районы</div>'
       + DISTRICTS.map((d) => `<button class="opt-row${cur === d[0] ? " on" : ""}" data-loc="${d[0]}">${d[0]} район<span>${cur === d[0] ? "✓" : ""}</span></button>`).join(""));
+    qa("#lsRad [data-r]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); setRadius(+b.dataset.r); saveFeedPrefs(); Obs.track("filter_changed", { radius: R }); feedDirty = true; loadFeed(); }));
+    qa("#lsSort [data-sort]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); if (FS.sort === b.dataset.sort) return; FS.sort = b.dataset.sort; renderSortBar(); saveFeedPrefs(); Obs.track("filter_changed", { sort: FS.sort }); loadFeed(); }));
     const apply = (name) => { $("locName").textContent = name; wide = null; feedDirty = true; loadFeed(); drawMe(); fitRadius(); geoBanner(); toast("📍 " + name); };
     qa("[data-loc]", $("bsList")).forEach((b) => (b.onclick = async () => {
       closeSheet();

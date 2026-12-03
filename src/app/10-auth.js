@@ -52,18 +52,19 @@
   $("guestBtn").onclick = () => { hideAuth(); guestBar(); };
 
   $("f-login").onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target, fd = new FormData(f);
+    e.preventDefault(); if (loginBusy || signupBusy) return; const f = e.target, fd = new FormData(f);
     if (!fd.get("email") || !fd.get("password")) return formErr(f, "Введите никнейм или почту и пароль");
+    loginBusy = true;
     try {
       await busy(f.querySelector("[type=submit]"), async () => api.signIn({ login: fd.get("email"), password: fd.get("password"), captchaToken: await Cap.token(capOf(f)) }));
       user = api.user(); await afterLogin();
     }
     catch (err) { if (/не подтверждена/.test(err.message)) { showSent(String(fd.get("email")).trim(), false); return; } formErr(f, err.message); if (err.captcha) Cap.mount(capOf(f)); }
-    finally { Cap.reset(capOf(f)); }
+    finally { loginBusy = false; Cap.reset(capOf(f)); }
   };
   qa("[data-guest]").forEach((b) => (b.onclick = () => { hideAuth(); guestBar(); }));
   /* ---------- регистрация: никнейм, почта, пароль, правила (имя и пол не нужны) ---------- */
-  const SU = $("f-signup"); let suStep = 1, suAvatar = null, pendingEmail = "", nickT = null;
+  const SU = $("f-signup"); let signupBusy = false, loginBusy = false; let suStep = 1, suAvatar = null, pendingEmail = "", nickT = null;
   const distOpts = (sel) => `<option value="">Не указывать</option>` + DISTRICTS.map(([n]) => `<option${n === sel ? " selected" : ""}>${n}</option>`).join("");
   $("suDistrict").innerHTML = distOpts(""); $("cpDistrict").innerHTML = distOpts("");
   function pwScore(pw) { let n = 0; if (pw.length >= 8) n++; if (/\d/.test(pw) && /\p{L}/u.test(pw)) n++; if (/\p{Lu}/u.test(pw) && /\p{Ll}/u.test(pw)) n++; if (/[^\w\s]/.test(pw) || pw.length >= 12) n++; return pw.length < 8 ? Math.min(n, 1) : Math.max(n, 1); }
@@ -98,18 +99,19 @@
     return "";
   }
   async function suCreate(btn) {
+    if (signupBusy || loginBusy) return;
     const er = suCheck(); if (er) return formErr(SU, er);
+    signupBusy = true;
     try {
       const r = await busy(btn, async () => api.signUp({ nickname: SU.nickname.value.trim(), email: SU.email.value.trim(), password: SU.password.value, captchaToken: await Cap.token(capOf(SU)) }));
       Obs.track("signup");
       if (r.needsConfirm) { showSent(SU.email.value.trim(), true); resetSignup(); return; }
       user = api.user();
-      const g = await Shield.gate(); if (g !== "active") return;
-      suGo(2);   // необязательный шаг: фото и район
-    } catch (err) { formErr(SU, err.message); } finally { Cap.reset(capOf(SU)); }
+      await afterLogin(true);
+    } catch (err) { formErr(SU, err.message); } finally { signupBusy = false; Cap.reset(capOf(SU)); }
   }
   SU.addEventListener("click", (e) => {
-    const nx = e.target.closest("[data-next]"); if (nx) return suCreate(nx);
+    const nx = e.target.closest("[data-next]"); if (nx) { e.preventDefault(); return suCreate(nx); }
     if (e.target.closest("[data-prev]")) return suGo(1);
     if (e.target.closest("[data-skip]")) { resetSignup(); afterLogin(true); }
   });
@@ -118,6 +120,7 @@
   $("suAva").onchange = (e) => { const f = e.target.files[0]; if (!f) return; try { N.validateFile(f); } catch (er) { return toast(er.message); } suAvatar = f; $("suAvaPrev").style.backgroundImage = `url(${URL.createObjectURL(f)})`; $("suAvaPrev").textContent = ""; $("suAvaBox").querySelector("b").textContent = "Фото выбрано"; };
   SU.onsubmit = async (e) => {
     e.preventDefault();
+    if (suStep === 1) return suCreate(SU.querySelector("[data-next]"));
     const insta = SU.instagram.value.trim();
     try { if (suAvatar || insta || SU.district.value) user = await busy(SU.querySelector("[type=submit]"), () => api.updateProfile({ avatarFile: suAvatar || undefined, instagram: insta || undefined, district: SU.district.value || null })); }
     catch (er) { toast(er.message); }
@@ -125,20 +128,22 @@
   };
   function resetSignup() { SU.reset(); suGo(1); $("nickHint").className = "hint"; $("nickHint").textContent = "3–20 символов: латинские буквы, цифры, точка и _"; suAvatar = null; $("suAvaPrev").style.backgroundImage = ""; $("suAvaPrev").textContent = "📷"; $("suAvaBox").querySelector("b").textContent = "Добавить фото"; qa("[data-gender]").forEach((g) => { delete g.dataset.val; qa("[data-g]", g).forEach((x) => x.classList.remove("on")); }); suGo(1); SU.password.oninput(); }
   /* ---------- подтверждение почты ---------- */
-  let resendT = 0;
+  let resendT = 0, resendInterval = null, resendBusy = false;
   function showSent(email, fresh) {
     pendingEmail = email;
-    $("sentText").innerHTML = (fresh ? "Аккаунт создан! " : "Почта еще не подтверждена. ") + `Мы отправили письмо на <b>${esc(email)}</b>. Откройте его и нажмите "Подтвердить", вы войдете автоматически.`;
+    $("sentText").innerHTML = `Проверьте почту <b>${esc(email)}</b>. Если регистрация доступна, придет письмо с подтверждением. Если аккаунт уже существует, войдите или восстановите пароль. Проверьте также папку «Спам».`;
     showAuth("sent"); if (fresh) startResendTimer();
   }
   function startResendTimer() {
-    resendT = 60; const b = $("resendBtn"); b.disabled = true;
-    const t = setInterval(() => { resendT--; b.textContent = resendT > 0 ? `Отправить еще раз через ${resendT} с` : "Отправить письмо еще раз"; if (resendT <= 0) { clearInterval(t); b.disabled = false; } }, 1000);
+    clearInterval(resendInterval); resendT = 60; const b = $("resendBtn"); b.disabled = true;
+    resendInterval = setInterval(() => { resendT--; b.textContent = resendT > 0 ? `Отправить еще раз через ${resendT} с` : "Отправить письмо еще раз"; if (resendT <= 0) { clearInterval(resendInterval); b.disabled = false; } }, 1000);
     b.textContent = `Отправить еще раз через ${resendT} с`;
   }
   $("resendBtn").onclick = async () => {
+    if (resendBusy || resendT > 0) return;
     if (!pendingEmail) return showAuth("login");
-    try { await api.resendConfirm(pendingEmail, await Cap.token(capOf($("f-sent")))); toast("📬 Письмо отправлено еще раз"); startResendTimer(); } catch (er) { toast(er.message); } finally { Cap.reset(capOf($("f-sent"))); }
+    resendBusy = true;
+    try { await api.resendConfirm(pendingEmail, await Cap.token(capOf($("f-sent")))); toast("📬 Письмо отправлено еще раз"); startResendTimer(); } catch (er) { toast(er.message); } finally { resendBusy = false; Cap.reset(capOf($("f-sent"))); }
   };
   /* ---------- Google ---------- */
   qa("[data-google]").forEach((b) => (b.onclick = async () => {

@@ -1,4 +1,4 @@
-  /* =====================================================
+/* =====================================================
      BOOT
      ===================================================== */
   function fatal(msg) {
@@ -31,7 +31,7 @@
       // своя публикация прошла проверку файлов — появляется в ленте
       if (row && user && row.user_id === user.id) { feedDirty = true; if (cur() === "v-feed") loadFeed(); toast("✓ Публикация прошла проверку и опубликована"); return; }
       if (row && N.dist(pos, row) <= R && (!user || row.user_id !== user.id)) {
-        $("refreshBtn").classList.add("fresh"); toast(`${(CATS[row.category] || CATS.talk).e} Новая публикация рядом. Нажмите ↻`);
+        $("refreshBtn").classList.add("fresh"); toast("Новая публикация рядом. Нажмите \"Лента\", чтобы обновить");
         if (["incident", "event", "deal"].includes(row.category) && prefOn(row.category)) Sound.play(row.is_sos ? "sos" : "post");
       }
     }
@@ -89,6 +89,7 @@
     hideDemoSections();
     api.onAuth((u, ev) => {
       if (ev === "recovery") { showAuth("reset"); return; }
+      if (signupBusy || loginBusy) return;
       const was = user && user.id; user = u;
       if (u && !was) {
         loadPrefs();
@@ -109,7 +110,16 @@
     // GPS спрашиваем только по нажатию "Определить"; если разрешение уже есть — берем место сразу
     geoGranted().then((ok) => { if (!ok) return; useMyLocation(true).then((g) => { if (g) { loadFeed(); drawMe(); fitRadius(false); } }); });
     $("locName").textContent = "Центр Алматы"; geoBanner();
-    await loadFeed();
+    await Promise.race([loadFeed(), new Promise(r => setTimeout(r, 4500))]);
+    if (!document.body.classList.contains("authing")) {
+      const first = $("posts").querySelector(".gal-track");
+      if (first && first.children[0]) {
+        loadSlide(first.children[0]);
+        const im = first.children[0].querySelector("img");
+        if (im) im.loading = "eager";
+        if (im && !im.complete) await Promise.race([new Promise(r => { im.addEventListener("load", r, {once:true}); im.addEventListener("error", r, {once:true}); }), new Promise(r => setTimeout(r, 900))]);
+      }
+    }
     if (!isRecovery) maybeOnboard();
     refreshBadge(); refreshChatBadge();
     Live.start();
@@ -118,5 +128,13 @@
     Push.sync(true); pushInvite();
     Obs.track("app_open", { lang: I18N.lang, theme: document.documentElement.dataset.theme, source: (window.matchMedia && matchMedia("(display-mode: standalone)").matches) ? "pwa" : "web" });
   }
-  boot();
-  if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  const splashStart = performance.now();
+  boot().catch(e => fatal(N.ruError(e))).finally(() => {
+    clearTimeout(window.nearSplashTimer);
+    setTimeout(() => { const s = $("nearSplash"); if (s) { s.classList.add("done"); setTimeout(() => s.remove(), 260); } }, Math.max(0, 600 - (performance.now() - splashStart)));
+  });
+  if ("serviceWorker" in navigator) {
+    if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+      navigator.serviceWorker.getRegistrations().then(rs => Promise.all(rs.filter(r => r.active && r.active.scriptURL === new URL("sw.js", location.href).href).map(r => r.unregister()))).catch(() => {});
+    } else window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  }
