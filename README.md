@@ -2,8 +2,8 @@
 
 Гиперлокальная соцсеть для Алматы: что происходит рядом прямо сейчас.
 
-- **Сайт:** https://momqq.github.io/near/
-- **Приложение:** https://momqq.github.io/near/app.html
+- **Сайт:** https://altynay-near.github.io/near/
+- **Приложение:** https://altynay-near.github.io/near/app.html
 
 Локальный запуск (`file://`, `localhost`, `127.0.0.1`) автоматически использует демо-данные и не меняет рабочую базу. На опубликованном домене используется production-конфигурация.
 
