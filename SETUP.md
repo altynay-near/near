@@ -9,7 +9,7 @@
 
 ## Шаг 1. Создайте проект
 
-1. Откройте https://supabase.com и нажмите **Start your project**. Войдите через GitHub (аккаунт momQQ).
+1. Откройте https://supabase.com и нажмите **Start your project**. Войдите через GitHub (аккаунт altynay-near).
 2. Нажмите **New project**.
 3. Заполните:
    - **Name:** `near`
@@ -28,8 +28,8 @@
 ## Шаг 3. Настройте вход по email
 
 1. Слева **Authentication** → **URL Configuration**.
-2. **Site URL:** `https://momqq.github.io/near/app.html`
-3. В **Redirect URLs** нажмите **Add URL** и добавьте: `https://momqq.github.io/near/**`
+2. **Site URL:** `https://altynay-near.github.io/near/app.html`
+3. В **Redirect URLs** нажмите **Add URL** и добавьте: `https://altynay-near.github.io/near/**`
 4. Нажмите **Save**.
 
 Это нужно, чтобы ссылки из писем (подтверждение почты, сброс пароля) открывали ваше приложение.
@@ -60,7 +60,7 @@ SUPABASE_ANON_KEY: "eyJhbGciOi...",
 ```
 
 4. Нажмите **Commit changes**.
-5. Через 1–2 минуты откройте `https://momqq.github.io/near/app.html`. Желтая плашка "Демо-режим" должна исчезнуть.
+5. Через 1–2 минуты откройте `https://altynay-near.github.io/near/app.html`. Желтая плашка "Демо-режим" должна исчезнуть.
 
 ## Шаг 6. Проверьте
 
@@ -158,13 +158,13 @@ where id = (select id from auth.users where email = 'ваш@email.kz');
 3. **Audience** → **Publish app** (иначе войти смогут только тестовые пользователи).
 4. **Clients** (или **Credentials** → **Create credentials** → **OAuth client ID**):
    - Application type: **Web application**, имя `NEAR web`;
-   - Authorized JavaScript origins: `https://momqq.github.io`
+   - Authorized JavaScript origins: `https://altynay-near.github.io`
    - Authorized redirect URIs: `https://aswcegzkbzuqwfpxwuqw.supabase.co/auth/v1/callback`
    - Create → скопируйте **Client ID** и **Client secret**.
 5. В Supabase: **Authentication** → **Sign In / Providers** → **Google** → включите, вставьте Client ID и Client secret → Save.
 6. **Authentication** → **URL Configuration**:
-   - Site URL: `https://momqq.github.io/near/app.html`
-   - Redirect URLs → Add URL: `https://momqq.github.io/near/**`
+   - Site URL: `https://altynay-near.github.io/near/app.html`
+   - Redirect URLs → Add URL: `https://altynay-near.github.io/near/**`
 
 Готово: кнопка "Продолжить с Google" на экране входа заработает. После первого входа приложение попросит указать пол и район. Аккаунты Google сразу получают значок ✓.
 
@@ -173,7 +173,7 @@ where id = (select id from auth.users where email = 'ваш@email.kz');
 ## Шаг 12. Защита от ботов (Cloudflare Turnstile, бесплатно)
 
 1. Зарегистрируйтесь на https://dash.cloudflare.com → слева **Turnstile** → **Add widget**:
-   - Widget name: `NEAR`; Hostname: `momqq.github.io`; Widget mode: **Managed** → Create.
+   - Widget name: `NEAR`; Hostname: `altynay-near.github.io`; Widget mode: **Managed** → Create.
 2. Скопируйте **Site Key** и вставьте в `js/config.js`: `TURNSTILE_SITE_KEY: "ваш_site_key"`. Загрузите `config.js` на GitHub и подождите 1–2 минуты.
 3. Только после этого: Supabase → **Authentication** → **Attack Protection** (или **Bot and Abuse Protection**) → **Enable CAPTCHA protection** → провайдер **Turnstile** → вставьте **Secret Key** → Save.
 
@@ -222,7 +222,7 @@ where id = (select id from auth.users where email = 'ваш@email.kz');
    select cron.schedule('near-cleanup', '17 3 * * *', 'select public.near_cleanup()');
    ```
    Стирает старые служебные записи и черновики старше суток вместе с файлами.
-6. **Authentication → URL Configuration → Redirect URLs**: оставьте только свои адреса (`https://momqq.github.io/near/app.html` и адрес staging). **Authentication → Emails**: срок ссылки — 1 час.
+6. **Authentication → URL Configuration → Redirect URLs**: оставьте только свои адреса (`https://altynay-near.github.io/near/app.html` и адрес staging). **Authentication → Emails**: срок ссылки — 1 час.
 7. **Authentication → Attack Protection**: включите Turnstile (шаг 12) — тогда капчу проверяет сервер, а не только телефон.
 8. Модераторы: `update profiles set is_moderator = true where id = '...';` (модератор скрывает и возвращает публикации, разбирает жалобы и апелляции). Банить и назначать модераторов может только администратор (`is_admin`).
 
