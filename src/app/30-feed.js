@@ -39,6 +39,7 @@
     feedMode = m; feedCat = "all"; FS.friends = m === "friends";
     if (m === "near" && (!R || R > 10000)) setRadius(3000);
     renderModeBar(); saveFeedPrefs(); Obs.track("filter_changed", { mode: m }); feedDirty = true; loadFeed();
+    if (mapReady) { loadedArea = null; loadMapPosts(true); }
   }
   $("cats").innerHTML = modeBarHtml();
   $("cats").onclick = (e) => {
