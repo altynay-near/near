@@ -16,7 +16,7 @@
       const g = await getGeo();
       // если пользователь далеко от города — показываем Алматы (приложение пока для Алматы)
       if (N.dist(g, CITY) > 60000) { if (!silent) toast("Вы далеко от Алматы, показываем центр города"); return false; }
-      pos = { lat: g.lat, lng: g.lng, real: true, src: "gps", acc: g.acc || null }; $("locName").textContent = "Рядом со мной";
+      pos = { lat: g.lat, lng: g.lng, real: true, src: "gps", acc: g.acc || null }; renderModeBar();
       if (typeof Push !== "undefined") Push.sync();
       if (typeof geoBanner === "function") geoBanner();
       return true;
@@ -33,9 +33,9 @@
       + (user ? `<button class="opt-row" data-addplace>＋ Сохранить ${pos.src === "city" ? "центр" : "это место"} в избранное<span>›</span></button>` : "")
       + '<div class="lbl mt8">Районы</div>'
       + DISTRICTS.map((d) => `<button class="opt-row${cur === d[0] ? " on" : ""}" data-loc="${d[0]}">${d[0]} район<span>${cur === d[0] ? "✓" : ""}</span></button>`).join(""));
-    qa("#lsRad [data-r]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); setRadius(+b.dataset.r); saveFeedPrefs(); Obs.track("filter_changed", { radius: R }); feedDirty = true; loadFeed(); }));
+    qa("#lsRad [data-r]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); setRadius(+b.dataset.r); feedMode = "near"; renderModeBar(); saveFeedPrefs(); Obs.track("filter_changed", { radius: R }); feedDirty = true; loadFeed(); }));
     qa("#lsSort [data-sort]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); if (FS.sort === b.dataset.sort) return; FS.sort = b.dataset.sort; renderSortBar(); saveFeedPrefs(); Obs.track("filter_changed", { sort: FS.sort }); loadFeed(); }));
-    const apply = (name) => { $("locName").textContent = name; wide = null; feedDirty = true; loadFeed(); drawMe(); fitRadius(); geoBanner(); toast("📍 " + name); };
+    const apply = (name) => { $("locName").textContent = name; wide = null; feedDirty = true; feedMode = "near"; if (R > 10000) setRadius(3000); renderModeBar(); saveFeedPrefs(); loadFeed(); drawMe(); fitRadius(); geoBanner(); toast("📍 " + name); };
     qa("[data-loc]", $("bsList")).forEach((b) => (b.onclick = async () => {
       closeSheet();
       if (b.dataset.loc === "me") { Obs.track("location_permission", { state: "asked" }); const ok = await useMyLocation(); Obs.track("location_permission", { state: ok ? "granted" : "denied" }); if (!ok) return; apply("Рядом со мной"); return; }

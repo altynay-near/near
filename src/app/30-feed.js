@@ -19,8 +19,32 @@
     return CHIPS.map(([k, n]) => { const ck = CHIP_CAT[k] || k, c = CATS[ck];
       return `<button class="chip${k === active ? " on" : ""}" data-c="${k}"${c ? ` style="--c:${c.c}"` : ""}>${c ? CAT_IC[ck] || "" : ""}${n}</button>`; }).join("");
   }
-  $("cats").innerHTML = chipsHtml("all");
-  $("cats").onclick = (e) => { const b = e.target.closest("[data-c]"); if (!b) return; feedCat = b.dataset.c; $("cats").innerHTML = chipsHtml(feedCat); saveFeedPrefs(); Obs.track("filter_changed", { category: feedCat }); loadFeed(); };
+  // v15.1: режим ленты вместо категорий — весь город (по умолчанию), рядом (3 км), друзья; всем видно все категории
+  let feedMode = "city";
+  const CITY_R = 25000;
+  function modeBarHtml() {
+    const M = [["city", "Весь город"], ["near", "Рядом"], ["friends", "Друзья"]];
+    const note = feedMode === "near" ? `<div class="fmode-note"><span>Показываем в радиусе <b>${fmtDist(R)}</b> ${pos.src === "gps" ? "от вас" : "от: " + esc(placeName())}</span><button type="button" data-mode-edit>Изменить</button></div>` : "";
+    return `<div class="fmode" role="tablist">${M.map(([k, t]) => `<button type="button" role="tab" data-mode="${k}" aria-selected="${feedMode === k}" class="${feedMode === k ? "on" : ""}">${t}</button>`).join("")}</div>${note}`;
+  }
+  const placeName = () => (pos.src === "gps" ? "Рядом со мной" : pos.name || "Центр Алматы");
+  function renderModeBar() {
+    $("cats").innerHTML = modeBarHtml();
+    if (feedMode !== "near") { $("locName").textContent = "Алматы"; $("locSub").textContent = feedMode === "friends" ? "публикации друзей" : "весь город"; }
+    else { $("locName").textContent = placeName(); $("locSub").textContent = "в радиусе " + fmtDist(R); }
+  }
+  async function setFeedMode(m) {
+    if (m === "friends" && !user) { requireAuth("Войдите, чтобы видеть публикации друзей"); return; }
+    if (m === "near" && pos.src === "city") await useMyLocation();
+    feedMode = m; feedCat = "all"; FS.friends = m === "friends";
+    if (m === "near" && (!R || R > 10000)) setRadius(3000);
+    renderModeBar(); saveFeedPrefs(); Obs.track("filter_changed", { mode: m }); feedDirty = true; loadFeed();
+  }
+  $("cats").innerHTML = modeBarHtml();
+  $("cats").onclick = (e) => {
+    const b = e.target.closest("[data-mode]"); if (b) { if (b.dataset.mode !== feedMode) setFeedMode(b.dataset.mode); return; }
+    if (e.target.closest("[data-mode-edit]")) $("locBtn").click();
+  };
   $("radius").onclick = (e) => { const b = e.target.closest("[data-r]"); if (!b) return; setRadius(+b.dataset.r); saveFeedPrefs(); Obs.track("filter_changed", { radius: R }); loadFeed(); };
   function setRadius(r) {
     R = r;
@@ -51,6 +75,7 @@
     mute: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
     sound: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
     shield: '<svg viewBox="0 0 24 24" width="30" height="30"><path d="M12 2.8 4.5 5.8v5.6c0 4.6 3.1 8.4 7.5 9.8 4.4-1.4 7.5-5.2 7.5-9.8V5.8z" fill="none" stroke="#A54EE7" stroke-width="1.8"/><path d="m8.6 12.2 2.4 2.3 4.6-4.8" fill="none" stroke="#A54EE7" stroke-width="2" stroke-linecap="round"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
     more: '<svg viewBox="0 0 24 24" width="20" height="20"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>'
   };
   const fmtDur = (s) => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -93,6 +118,15 @@
       : `<button class="mb-go${e.joined ? " on" : ""}" data-join="${p.id}"${full ? " disabled" : ""}>${e.joined ? "✓ Вы идете" : full ? "Мест нет" : p.category === "meetup" ? "Вступить" : "Иду"}</button>`;
     return `<div class="meet-bar"><div class="mb-i">${mc ? `<b>${mc.e} ${mc.n}</b>` : ""}<span>🗓 ${fmtWhen(e.starts_at)}</span><span>👥 <b class="mb-n">${p.category === "meetup" ? meetCount(e) + (e.capacity ? "/" + meetTotal(e) : "") : e.members + (e.capacity ? "/" + e.capacity : "")}</b></span></div>${btn}</div>`;
   }
+  // v15.1: своя кнопка у каждой категории (у встреч и событий кнопка участия уже в meetBar)
+  const CAT_ACT = { incident: ["Обсудить", "cmt"], deal: ["Подробнее", "open"], lost: ["Есть информация", "cmt"], found: ["Это мое", "cmt"], ad: ["Подробнее", "open"], talk: ["Обсудить", "cmt"] };
+  function catAction(p) {
+    if (p.event || p.status === "closed" || expired(p)) return "";
+    const a = CAT_ACT[p.category]; if (!a) return "";
+    const c = (CATS[p.category] || CATS.talk).c;
+    return a[1] === "cmt" ? `<button type="button" class="cact" style="--c:${c}" data-cmt="${p.id}">${a[0]}</button>` : `<button type="button" class="cact" style="--c:${c}" data-openpost="${p.id}">${a[0]}</button>`;
+  }
+  const fmtViews = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(".0", "") + "K" : String(n)).replace(".", ",");
   function card(p) {
     const c = CATS[p.category] || CATS.talk, closed = p.status === "closed", long = p.text.length > LONG_TEXT || (p.text.match(/\n/g) || []).length > 4;
     const catName = p.category === "meetup" ? "Встреча" : c.n;
@@ -109,6 +143,8 @@
       <div class="acts4"><button class="ab4 lk${p.liked ? " on" : ""}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится, ${p.likes}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes}</b></button>
         <button class="ab4" data-cmt="${p.id}" aria-label="Комментарии, ${p.comments}">${IC.cmt}<b>${p.comments}</b></button>
         <button class="ab4 sh" data-share="${p.id}" aria-label="Поделиться">${IC.share}</button>
+        <span class="ab4 vw" aria-label="Просмотры, ${p.views || 0}">${IC.eye}<b>${fmtViews(p.views || 0)}</b></span>
+        ${catAction(p)}
         <button class="ab4 sv${p.saved ? " on" : ""}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? IC.saveOn : IC.save}</button></div>
       </div>
     </article>`;
@@ -163,7 +199,19 @@
   }
 
   /* ---------- видео: плеер (35-player.js) управляет запуском, жестами и декодерами ---------- */
-  function wireMedia(root) { lazyMedia(root); Player.scan(root); }
+  function wireMedia(root) { lazyMedia(root); Player.scan(root); watchViews(root); }
+  // v15.1: просмотр засчитывается, если карточка была на экране хотя бы наполовину 1 секунду
+  const seenIds = new Set(), seenQ = new Set(); let viewT = null, viewIO = null;
+  function watchViews(root) {
+    if (!("IntersectionObserver" in window)) return;
+    if (!viewIO) viewIO = new IntersectionObserver((ents) => ents.forEach((en) => {
+      const el = en.target, id = el.dataset.post;
+      if (en.isIntersecting) { el._vt = setTimeout(() => { viewIO.unobserve(el); if (seenIds.has(id)) return; seenIds.add(id); seenQ.add(id); clearTimeout(viewT); viewT = setTimeout(flushSeen, 2500); }, 1000); }
+      else clearTimeout(el._vt);
+    }), { threshold: 0.5 });
+    qa(".post[data-post]", root).forEach((el) => { if (!seenIds.has(el.dataset.post)) viewIO.observe(el); });
+  }
+  function flushSeen() { const ids = [...seenQ]; seenQ.clear(); if (ids.length && api.postSeen) api.postSeen(ids).catch(() => {}); }
   // счетчик галереи при свайпе
   document.addEventListener("scroll", (e) => {
     const t = e.target; if (!t.classList || !t.classList.contains("gal-track")) return;
@@ -334,7 +382,7 @@
   const PAGE = 12;
   const F = { ids: new Set(), next: null, done: false, loading: false, seq: 0, newest: null };
   // SEC-06: кэш ленты привязан к аккаунту (или гостю) и версии; при выходе и смене аккаунта стирается
-  const feedKey = () => `near_feed_v12_${N.env || api.mode}_${user ? user.id.slice(0, 12) : "guest"}_${R}_${feedCat}_${FS.sort}_${FS.period || "all"}_${FS.friends ? 1 : 0}_${pos.lat.toFixed(2)}_${pos.lng.toFixed(2)}`;
+  const feedKey = () => `near_feed_v15_${feedMode}_${N.env || api.mode}_${user ? user.id.slice(0, 12) : "guest"}_${R}_${feedCat}_${FS.sort}_${FS.period || "all"}_${FS.friends ? 1 : 0}_${pos.lat.toFixed(2)}_${pos.lng.toFixed(2)}`;
   let feedCachedAt = 0;
   function saveFeedCache() {
     if (api.mode === "local") return; // в демо фото хранятся внутри данных — кэш не нужен
@@ -359,15 +407,20 @@
   }
   // UX-02: сортировка ("Новое" по умолчанию — прозрачно), период и "только друзья"; сохраняются для каждого аккаунта
   const FS = { sort: "new", period: null, friends: false };
-  const feedArgs = () => ({ lat: pos.lat, lng: pos.lng, radius: R, category: catFilter(feedCat), sort: FS.sort, period: FS.period, friends: FS.friends && !!user });
+  // весь город и друзья — от центра Алматы на 25 км; "Рядом" — от вашего места в выбранном радиусе
+  const feedArgs = () => feedMode === "near"
+    ? { lat: pos.lat, lng: pos.lng, radius: R, category: null, sort: FS.sort, period: FS.period, friends: false }
+    : { lat: CITY.lat, lng: CITY.lng, radius: CITY_R, category: null, sort: FS.sort, period: FS.period, friends: feedMode === "friends" && !!user };
   function loadFeedPrefs() {
     const f = prefs.feed || {};
     FS.sort = ["new", "near", "top"].includes(f.sort) ? f.sort : "new"; FS.period = ["today", "week"].includes(f.period) ? f.period : null; FS.friends = false; // v15: друзей нет
     if ([500, 1000, 3000, 5000, 10000].includes(f.r)) setRadius(f.r);
-    if (f.cat && CHIPS.some(([k]) => k === f.cat)) { feedCat = f.cat; $("cats").innerHTML = chipsHtml(feedCat); }
-    renderSortBar();
+    feedCat = "all"; feedMode = ["city", "near", "friends"].includes(f.mode) ? f.mode : "city";
+    if (feedMode === "friends" && !user) feedMode = "city";
+    FS.friends = feedMode === "friends";
+    renderModeBar(); renderSortBar();
   }
-  function saveFeedPrefs() { prefs.feed = { sort: FS.sort, period: FS.period, friends: FS.friends, r: R, cat: feedCat }; savePrefs(); }
+  function saveFeedPrefs() { prefs.feed = { sort: FS.sort, period: FS.period, friends: FS.friends, r: R, cat: feedCat, mode: feedMode }; savePrefs(); }
   function renderSortBar() {
     const n = (FS.period ? 1 : 0) + (FS.friends ? 1 : 0);
     $("sortBar").innerHTML = `<div class="sort-seg" role="tablist">${[["new", "Новое"], ["near", "Рядом"], ["top", "Для вас"]].map(([k, t]) => `<button role="tab" aria-selected="${FS.sort === k}" data-sort="${k}" class="${FS.sort === k ? "on" : ""}">${t}</button>`).join("")}</div>
@@ -480,7 +533,7 @@
   function renderFeed(fromCache) {
     const vis = feedPosts.filter((p) => !hiddenPosts.has(p.id));
     if (!vis.length) {
-      $("posts").innerHTML = F.loading ? '<div class="post sk"></div><div class="post sk"></div>' : `<div class="empty"><b>Здесь пока тихо</b>В радиусе ${fmtDist(R)} нет публикаций${feedCat !== "all" ? " в этой категории" : ""}.<br>Увеличьте радиус или опубликуйте первым!<br><button class="btn btn-main mt12" data-create="talk">+ Опубликовать</button></div>`;
+      $("posts").innerHTML = F.loading ? '<div class="post sk"></div><div class="post sk"></div>' : `<div class="empty"><b>Здесь пока тихо</b>${feedMode === "friends" ? "Друзья пока ничего не опубликовали." : feedMode === "near" ? `В радиусе ${fmtDist(R)} нет публикаций.<br>Увеличьте радиус или опубликуйте первым!` : "В городе пока нет публикаций. Опубликуйте первым!"}<br><button class="btn btn-main mt12" data-create="talk">+ Опубликовать</button></div>`;
       feedTail(); return;
     }
     $("posts").innerHTML = vis.map(card).join("");
@@ -559,6 +612,7 @@
     if (t.closest("[data-appeal-media]") && p) return appealSheet("post", p.id);
     if ((b = t.closest("[data-mretry]"))) { api.mediaRetry(b.dataset.mretry).then(() => toast("Повторяем обработку")).catch((er) => toast(er.message)); return; }
     if ((b = t.closest("[data-onmap]"))) return showOnMap(b.dataset.onmap);
+    if ((b = t.closest("[data-openpost]"))) return openPost(b.dataset.openpost);
     if ((b = t.closest("[data-cmt]"))) return openComments(b.dataset.cmt);
     if ((b = t.closest("[data-share]"))) { const q = cache.get(b.dataset.share); return q && sharePost(q); }
     if ((b = t.closest("[data-pmenu]"))) { const q = cache.get(b.dataset.pmenu); return q && postMenu(q); }

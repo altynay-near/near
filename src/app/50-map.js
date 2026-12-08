@@ -146,7 +146,7 @@
     const g = geoText(), el = $("mapGeo"); // v15: плашка скрыта, данные нужны для подсказки в шапке
     if (el) { el.className = "map-geo hidden " + g.k; el.innerHTML = `<span>${g.t}</span>${pos.src === "gps" ? "" : '<button type="button" id="geoFix">Определить</button>'}`; }
     const pill = $("locBtn"); if (pill) { pill.dataset.src = pos.src; pill.title = g.t.replace(/^\S+\s/, ""); }
-    const sub = $("locSub"); if (sub) sub.textContent = "в радиусе " + fmtDist(R) + "";
+    renderModeBar();
     // постоянная подпись: район/GPS, радиус и точность; без GPS — кнопка "Рядом со мной" (разрешение спрашиваем только по нажатию)
     const fl = $("feedLoc");
     if (fl) {
