@@ -363,6 +363,7 @@
       ["sessions", "challenges", "bans", "appeals", "reviews", "chats", "chatMsgs", "reactions", "audit"].forEach((k) => { if (!db[k]) db[k] = []; });
       db.media = db.media.filter((m) => !String(m.url || "").startsWith("blob:"));
       ["friends", "blocks", "convs", "msgs", "reports"].forEach((k) => { if (!db[k]) db[k] = []; });
+      db.posts.forEach((p) => { if (p.confirms0 == null && (p.category === "incident" || p.category === "lost" || p.is_sos)) { let h = 0; for (const ch of p.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; p.confirms0 = h % 7; } });
       if (!db.follows) {
         // v15.2: заявки в друзья → подписки; друзья = взаимная подписка
         db.follows = [];
@@ -404,7 +405,7 @@
       return u;
     };
     const prof = (u) => u && { id: u.id, email: u.email, nickname: u.nickname || null, meetings_pilot: true, name: u.name, avatar_url: u.avatar_url, district: u.district, instagram: u.instagram || null, is_admin: !!u.is_admin, is_mod: !!(u.is_admin || u.is_moderator), banned: !!u.banned,
-      gender: u.gender || null, verified: !!u.verified, last_seen_at: u.last_seen_at || null, accepted_rules: !!u.accepted_rules_at, bio: u.bio || null, cover_url: u.cover_url || null, show_seen: u.show_seen !== false, provider: "email" };
+      gender: u.gender || null, verified: !!u.verified, last_seen_at: u.last_seen_at || null, accepted_rules: !!u.accepted_rules_at, bio: u.bio || null, cover_url: u.cover_url || null, like_style: u.like_style || null, show_seen: u.show_seen !== false, provider: "email" };
     const blockedByMe = () => { const u = me(); return new Set(u ? db.blocks.filter((b) => b.blocker_id === u.id).map((b) => b.blocked_id) : []); };
     const isBlocked = (a, b) => db.blocks.some((x) => (x.blocker_id === a && x.blocked_id === b) || (x.blocker_id === b && x.blocked_id === a));
     const fol = (a, b) => db.follows.some((f) => f.follower_id === a && f.followee_id === b);
@@ -453,6 +454,8 @@
         likes: db.likes.filter((l) => l.post_id === p.id).length,
         comments: db.comments.filter((c) => c.post_id === p.id).length,
         views: p.views || 0,
+        confirms: (db.confirms || []).filter((x) => x.post_id === p.id).length + (p.confirms0 || 0),
+        confirmed: !!u && (db.confirms || []).some((x) => x.post_id === p.id && x.user_id === u.id),
         liked: !!u && db.likes.some((l) => l.post_id === p.id && l.user_id === u.id),
         saved: !!u && db.saved.some((l) => l.post_id === p.id && l.user_id === u.id),
         event: ev ? {
@@ -783,8 +786,9 @@
       },
       async touchSeen() { const u = me(); if (u && u.show_seen !== false) { u.last_seen_at = nowISO(); save(); } },
       async signOutAll() { return this.signOut(); },
-      async updateProfile({ name, nickname, district, avatarFile, coverFile, removeCover, instagram, gender, acceptRules, bio, show_seen }) {
+      async updateProfile({ name, nickname, district, avatarFile, coverFile, removeCover, instagram, gender, acceptRules, bio, show_seen, likeStyle }) {
         const u = need();
+        if (likeStyle !== undefined) u.like_style = likeStyle;
         if (nickname !== undefined && String(nickname).trim().toLowerCase().replace(/^@/, "") !== u.nickname) { const r = await this.nicknameAvailable(nickname); if (!r.ok) throw new Error(r.reason); u.nickname = r.nickname; if (!u.name || u.name === "Пользователь") u.name = r.nickname; }
         if (gender !== undefined && !u.gender && ["m", "f"].includes(gender)) u.gender = gender;
         if (acceptRules && !u.accepted_rules_at) u.accepted_rules_at = nowISO();
@@ -812,6 +816,13 @@
       },
       // лента порциями: sort = new (курсор {ts, id}), near (курсор {d, id}), top (курсор {o})
       async postSeen() { return 0; },
+      async confirmPost(id, on) {
+        const u = need(), p = db.posts.find((x) => x.id === id); if (!p) throw new Error("Публикация не найдена");
+        if (p.user_id === u.id) throw new Error("Свою публикацию подтверждать не нужно");
+        db.confirms = (db.confirms || []).filter((x) => !(x.post_id === id && x.user_id === u.id));
+        if (on) db.confirms.push({ post_id: id, user_id: u.id });
+        save(); return { confirms: db.confirms.filter((x) => x.post_id === id).length + (p.confirms0 || 0), mine: !!on };
+      },
       async feedPage({ lat, lng, radius, category, limit = 12, before, after, sort = "new", period, friends } = {}) {
         let list = await this.listPosts({ lat, lng, radius, category, limit: 100000, period, friends });
         limit = Math.min(limit, 12);
@@ -1222,7 +1233,7 @@
     const BUCKET = "post-media";
     const POST_SELECT = "id,user_id,category,text,lat,lng,status,created_at,updated_at,is_sos,exact,expires_at,resolved_at," +
       "author:profiles!posts_user_id_fkey(id,name,nickname,avatar_url,verified),post_media!post_media_post_id_fkey(id,url,type,position,mod_status,state,error,bucket,thumb_url,poster_url,w,h,duration,edit,sensitive)," +
-      "likes!likes_post_id_fkey(count),comments!comments_post_id_fkey(count),post_stats!post_stats_post_id_fkey(views)," +
+      "likes!likes_post_id_fkey(count),comments!comments_post_id_fkey(count),post_stats!post_stats_post_id_fkey(views,confirms)," +
       "events!events_post_id_fkey(starts_at,ends_at,capacity,meet_cat,host_id,cohost_id,status,chat_id),event_members!event_members_post_id_fkey(count)";
     const one = (x) => (Array.isArray(x) ? x[0] : x) || null;
     const cnt = (x) => (Array.isArray(x) && x[0] ? x[0].count : 0);
@@ -1256,8 +1267,10 @@
       }
       rows.forEach((r) => (r.post_media || []).forEach((m) => ["url", "thumb_url", "poster_url"].forEach((k) => { if (m[k] && m[k].startsWith("private:")) m[k] = null; })));
       const ids = rows.map((r) => r.id);
-      let liked = new Set(), saved = new Set(), joined = new Set();
+      let liked = new Set(), saved = new Set(), joined = new Set(), confirmed = new Set();
       if (u && ids.length) {
+        const imp = rows.filter((r) => r.is_sos || r.category === "incident" || r.category === "lost").map((r) => r.id);
+        if (imp.length) { const { data: cf } = await sb.rpc("my_confirms", { p_ids: imp }); (cf || []).forEach((x) => confirmed.add(typeof x === "string" ? x : x.my_confirms)); }
         const [l, s, j] = await Promise.all([
           sb.from("likes").select("post_id").eq("user_id", u.id).in("post_id", ids),
           sb.from("saved_posts").select("post_id").eq("user_id", u.id).in("post_id", ids),
@@ -1274,7 +1287,7 @@
           created_at: r.created_at, updated_at: r.updated_at, is_sos: !!r.is_sos, exact: !!r.exact, expires_at: r.expires_at || null, resolved_at: r.resolved_at || null,
           author: one(r.author) || { id: r.user_id, name: "Пользователь", avatar_url: null },
           media: (r.post_media || []).sort((a, b) => (a.position || 0) - (b.position || 0)).map((m) => ({ id: m.id, state: m.state || "approved", error: m.error || null, edit: m.edit || null, url: m.url, type: m.type, mod_status: m.mod_status || "ok", sensitive: !!m.sensitive, thumb: m.thumb_url || null, poster: m.poster_url || null, w: m.w || null, h: m.h || null, duration: m.duration || null })),
-          likes: cnt(r.likes), comments: cnt(r.comments), views: (one(r.post_stats) || {}).views || 0, liked: liked.has(r.id), saved: saved.has(r.id),
+          likes: cnt(r.likes), comments: cnt(r.comments), views: (one(r.post_stats) || {}).views || 0, confirms: (one(r.post_stats) || {}).confirms || 0, confirmed: confirmed.has(r.id), liked: liked.has(r.id), saved: saved.has(r.id),
           event: ev ? { starts_at: ev.starts_at, capacity: ev.capacity, members: cnt(r.event_members), joined: joined.has(r.id), meet_cat: ev.meet_cat || null, ends_at: ev.ends_at || null,
             host_id: ev.host_id || r.user_id, cohost_id: ev.cohost_id || null, status: ev.status || "scheduled", chat_id: ev.chat_id || null } : null
         };
@@ -1542,13 +1555,13 @@
         try { const r = await navigator.serviceWorker?.getRegistration(); const s2 = r && (await r.pushManager.getSubscription()); if (s2) await sb.rpc("push_unsubscribe", { p_endpoint: s2.endpoint }); } catch (e) {}
         this.unsubscribeAll(); await sb.auth.signOut({ scope: "global" }); session = null; profile = null;
       },
-      async updateProfile({ name, nickname, district, avatarFile, coverFile, removeCover, instagram, gender, acceptRules, bio, show_seen }) {
+      async updateProfile({ name, nickname, district, avatarFile, coverFile, removeCover, instagram, gender, acceptRules, bio, show_seen, likeStyle }) {
         const u = need(), patch = { updated_at: nowISO() };
+        if (likeStyle !== undefined) patch.like_style = likeStyle;
         if (nickname !== undefined && String(nickname).trim()) patch.nickname = String(nickname).trim().replace(/^@/, "");
         if (gender !== undefined && ["m", "f"].includes(gender)) patch.gender = gender;
         if (acceptRules) patch.accepted_rules_at = nowISO();
         if (instagram !== undefined) patch.instagram = cleanInsta(instagram);
-        if (name !== undefined) { if (!name.trim()) throw new Error("Имя не может быть пустым"); patch.name = name.trim(); }
         if (district !== undefined) patch.district = district;
         if (bio !== undefined) { if (String(bio).length > 160) throw new Error("Описание не длиннее 160 символов"); patch.bio = String(bio).trim() || null; }
         if (show_seen !== undefined) patch.show_seen = !!show_seen;
@@ -1573,6 +1586,7 @@
       },
       // FEED-01: лента — серверная геовыборка (PostGIS), курсор {ts, id}, до 12 записей на страницу
       // v15.1: просмотры — карточки, которые человек видел на экране (один раз в день)
+      async confirmPost(id, on) { need(); const { data, error } = await sb.rpc("post_confirm", { p_post: id, p_on: !!on }); if (error) fail(error); return data; },
       async postSeen(ids) { if (!ids || !ids.length) return 0; const { data, error } = await sb.rpc("post_seen", { p_ids: ids.slice(0, 30) }); if (error) return 0; return data || 0; },
       async feedPage({ lat, lng, radius, category, limit = 12, before, after, sort = "new", period, friends, signal } = {}) {
         const cats = category ? (Array.isArray(category) ? category : [category]) : null;
