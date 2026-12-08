@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "14.9";
+  const APP_VERSION = "15.0";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -991,10 +991,13 @@ const CFG = window.NEAR_CONFIG || {};
   // MAP-01: режим карты — "на экране" (рамка) или "в радиусе" (как лента)
   let mapMode = "screen";
 
+  const SENSITIVE_HTML = '<svg class="sh-ic" viewBox="0 0 24 24" width="30" height="30"><path d="M3 3l18 18M10.6 5.1A10.5 10.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><b>Чувствительный контент</b><span>Изображение может вызвать дискомфорт</span>';
   function shieldFor(m, ownerId) {
     if (!m) return null;
     if (m.mod_status === "flagged") return "⚠️ Возможно неприемлемое фото";
     if (m.mod_status === "pending" && !(user && user.id === ownerId)) return "⏳ Фото проверяется";
+    // SENSITIVE: травмы, кровь, медицинские кадры — размытие с предупреждением (автор видит без размытия)
+    if (m.sensitive && !(user && user.id === ownerId)) return SENSITIVE_HTML;
     return null;
   }
   /* ---------- иконки панели действий ---------- */
@@ -1026,7 +1029,7 @@ const CFG = window.NEAR_CONFIG || {};
       const sh = shieldFor(m, p.user_id);
       if (m.type === "video") return videoSlide(p, m, i);
       if (m.state && m.state !== "approved") return stateSlide(p, m, i);
-      if (sh) return `<div class="gs blur-wrap" data-reveal data-i="${i}"><img data-src="${esc(m.thumb || m.url)}" alt="" decoding="async"><div class="shield">${sh}<button type="button">Показать</button></div></div>`;
+      if (sh) return `<div class="gs blur-wrap" data-reveal data-i="${i}"><img data-src="${esc(m.thumb || m.url)}" alt="" decoding="async"><div class="shield${m.sensitive ? " sens" : ""}">${sh}<button type="button">${m.sensitive ? "Показать изображение" : "Показать"}</button></div></div>`;
       return `<div class="gs" data-img data-i="${i}"><img data-src="${esc(m.url)}"${m.thumb && m.thumb !== m.url ? ` data-thumb="${esc(m.thumb)}"` : ""} alt="" decoding="async"></div>`;
     }).join("");
     return `<div class="gal" data-gal="${p.id}" style="--r:${r.toFixed(3)}"><div class="gal-track">${slides}</div>${n > 1 ? `<span class="gal-n">1/${n}</span><div class="gal-dots">${p.media.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}<div class="heart-burst">${IC.heartOn}</div></div>`;
@@ -2309,7 +2312,7 @@ const CFG = window.NEAR_CONFIG || {};
       cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
       // точное место встречи — первым сообщением в чат участников (его видят только участники)
       if (privPlace && p.event && p.event.chat_id) {
-        const txt = "📍 Точное место встречи: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://www.google.com/maps?q=${privPlace.lat.toFixed(6)},${privPlace.lng.toFixed(6)}`;
+        const txt = "📍 Точное место встречи: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
         api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
       }
       cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = [];
@@ -2429,10 +2432,10 @@ const CFG = window.NEAR_CONFIG || {};
   const htmlMarkers = new Map();
   // карта по умолчанию в теме приложения; кнопка 🌓 запоминает выбор отдельно
   const appTheme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
-  let mapTheme = appTheme(); try { mapTheme = localStorage.getItem("near_map_theme") || appTheme(); } catch (e) {}
+  // v15: карта всегда темная, переключателя светлой темы нет
+  let mapTheme = "dark"; void appTheme;
   async function syncMapTheme() {
-    let fixed = null; try { fixed = localStorage.getItem("near_map_theme"); } catch (e) {}
-    const want = fixed || appTheme(); if (want === mapTheme) return;
+    const want = "dark"; if (want === mapTheme) return;
     mapTheme = want; $("v-map").classList.toggle("light-map", mapTheme === "light");
     if (mapReady) { try { map.setStyle(await mapStyle(mapTheme), { diff: false }); } catch (e) {} }
   }
@@ -2815,7 +2818,7 @@ const CFG = window.NEAR_CONFIG || {};
         : `<button type="button" class="btn btn-main" data-act="join">Присоединиться</button>`;
     } else if (mine) main = `<button type="button" class="btn btn-main" data-act="open">Подробнее</button>`;
     else if (k === "lost" || k === "found" || k === "talk") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
-    const side = k === "event" ? `<button type="button" class="pc-ib" data-act="route" aria-label="Маршрут">${PC_IC.route}</button><button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>`
+    const side = (k === "event" || k === "deal" || k === "meetup") ? `<button type="button" class="pc-ib" data-act="route" aria-label="Маршрут">${PC_IC.route}</button><button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>`
       : `<button type="button" class="pc-ib" data-act="share" aria-label="Поделиться">${PC_IC.share}</button>`;
     // автор: изменить, добавить фото, закрыть; остальные — подтвердить или сообщить об устранении происшествия
     const links = [];
@@ -2868,7 +2871,7 @@ const CFG = window.NEAR_CONFIG || {};
       if (a === "open") return openPost(p.id);
       if (a === "share") return sharePost(p);
       if (a === "comments") return openComments(p.id);
-      if (a === "route") return window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, "_blank", "noopener");
+      if (a === "route") return window.open(`https://2gis.kz/almaty/directions/points/%7C${p.lng}%2C${p.lat}`, "_blank", "noopener");  // маршрут в 2ГИС от текущего места
       if (a === "save") { await doSave(p.id); return pcRefresh(p.id); }
       if (a === "edit") return openCreate({ edit: p });
       if (a === "close") { await toggleClosed(p); return pcRefresh(p.id); }
@@ -4142,7 +4145,7 @@ const CFG = window.NEAR_CONFIG || {};
       const box = $("admBody"); box.innerHTML = '<div class="spin"></div>';
       try {
         const rows = await api.shieldQueue();
-        const RS = { threat: "🚨 Угроза", minors: "⛔ Несовершеннолетние", intimate: "🔞 Интимный контент", insult: "Оскорбление", evasion: "Подозрение на обход", risk_hold: "Высокий риск", appeal: "Апелляция", media_review: "Файл на проверке", disputed: "Спорная посещаемость", ai_unavailable: "ИИ недоступен" };
+        const RS = { threat: "🚨 Угроза", minors: "⛔ Несовершеннолетние", intimate: "🔞 Интимный контент", insult: "Оскорбление", evasion: "Подозрение на обход", risk_hold: "Высокий риск", appeal: "Апелляция", media_review: "Файл на проверке", disputed: "Спорная посещаемость", ai_unavailable: "ИИ недоступен", minors_meet: "⛔ Встреча с несовершеннолетним", stalking: "🚨 Слежка через карту", doxxing: "Чужой адрес без согласия", fundraise: "Сбор денег", prepay: "Предоплата за встречу", sos_check: "🆘 Проверить SOS", sensitive: "Чувствительное фото", nsfw: "Фото нарушает правила", scam: "Мошенничество, ссылки", review: "На проверке" };
         box.innerHTML = rows.length ? rows.map((q) => `<div class="q-row p${q.priority}"><div><b>${RS[q.reason] || esc(q.reason)}</b><small>${esc(q.content_type)} · @${esc(q.nickname || "—")} · ${timeAgo(q.created_at)}</small>${q.preview ? `<p translate="no">${esc(q.preview)}</p>` : ""}</div>
           ${q.content_type === "post_media" ? `<button class="btn btn-ghost sm" data-md="${q.content_id}" data-ok="1">Опубликовать</button><button class="btn btn-ghost sm" data-md="${q.content_id}" data-ok="0">Отклонить</button>` : q.user_id ? `<button class="btn btn-ghost sm" data-qu="${q.user_id}">Карточка</button>` : ""}</div>`).join("")
           : '<div class="empty-mini">Очередь пуста 🎉</div>';
