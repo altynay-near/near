@@ -1683,3 +1683,48 @@ body.in-post .app-top,body.in-post .tabbar{display:none}
 .u-row b .vbadge{display:inline-grid;vertical-align:middle;margin-left:4px}
 .u-row .ava{display:grid;place-items:center;border-radius:50%;overflow:hidden}
 .ph .ph-ava-c{box-shadow:0 0 0 4px var(--bg,#0f0f17)}
+/* v15.3: личные чаты друзей */
+.dm-new{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;width:100%;text-align:left;padding:12px 14px;margin:4px 0 10px;border-radius:16px;background:var(--grad);color:#fff;border:0}
+.dm-new span{font-size:18px}.dm-new b{font-size:14.5px}.dm-new small{flex-basis:100%;font-size:11.5px;opacity:.85;padding-left:30px}
+.dm-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 6px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit}
+.dm-row .ava{width:50px;height:50px;font-size:19px;display:grid;place-items:center;border-radius:50%;overflow:hidden}
+.dm-row .ava-w{position:relative;flex-shrink:0}
+.dm-row .ch-room-ic{width:50px;height:50px;flex-shrink:0}
+.dm-pin{background:color-mix(in srgb,var(--card) 70%,transparent);border-radius:16px;border:1px solid var(--line);padding:10px;margin-bottom:6px}
+.dm-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.dm-tx b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-tx span{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-row.unread .dm-tx span{color:var(--text);font-weight:600}
+.dm-side{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.dm-time{font-style:normal;font-size:11.5px;color:var(--dim)}
+.dm-empty{margin-top:14px}
+.dm-who{display:flex;align-items:center;gap:10px;background:none;border:0;color:inherit;text-align:left;min-width:0}
+.dm-who .ava{width:38px;height:38px;font-size:15px;display:grid;place-items:center;border-radius:50%;overflow:hidden;flex-shrink:0}
+.dm-who b{display:block;font-size:15px}.dm-who small{font-size:11.5px;color:var(--muted)}
+.dm-locked{padding:14px 16px calc(14px + env(safe-area-inset-bottom));text-align:center;font-size:13px;color:var(--muted);border-top:1px solid var(--line);background:var(--bg2)}
+.dm-locked .btn{display:block;margin:10px auto 0}
+.cbtn.att{background:var(--card);color:var(--text)}
+.att-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:6px}
+.att-grid button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 8px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:inherit;font:inherit;font-size:13px;font-weight:600}
+.att-grid span{font-size:26px}
+.g-img{display:block;border:0;padding:0;background:none;margin:2px 0 4px;border-radius:12px;overflow:hidden;max-width:240px}
+.g-img img{display:block;width:100%;max-height:300px;object-fit:cover}
+.g-vid{display:block;width:240px;max-width:100%;max-height:320px;border-radius:12px;margin:2px 0 4px;background:#000}
+.g-voice{display:flex;align-items:center;gap:6px;margin:2px 0}
+.g-voice audio{height:36px;max-width:200px}
+.g-voice i{font-style:normal;font-size:11px;opacity:.75}
+.g-loc{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;margin:2px 0 4px;min-width:200px}
+.g-loc-map{width:56px;height:56px;border-radius:12px;display:grid;place-items:center;background:repeating-linear-gradient(45deg,#1f2a3a,#1f2a3a 6px,#243246 6px,#243246 12px);font-size:24px}
+.g-loc-map i{font-style:normal}
+.g-loc b{display:block;font-size:14px}.g-loc small{font-size:11.5px;opacity:.8}
+.g-post{display:flex;gap:10px;width:240px;max-width:100%;text-align:left;border:0;background:rgba(0,0,0,.18);border-radius:12px;padding:8px;color:inherit;margin:2px 0 4px}
+.g-post-img{width:58px;height:58px;border-radius:10px;background-size:cover;background-position:center;flex-shrink:0}
+.g-post-t{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12.5px}
+.g-post-t em{font-style:normal;font-weight:700;font-size:12px}
+.g-post-t span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.g-up{font-size:13px;opacity:.85;padding:6px 0}
+.g-t0{min-height:0;text-align:right}
+.vrec{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 0}
+.vrec b{font-size:28px;font-variant-numeric:tabular-nums}.vrec small{color:var(--muted);font-size:12px}
+.vrec-dot{width:16px;height:16px;border-radius:50%;background:#ff3b4e;animation:vrecP 1s infinite}
+@keyframes vrecP{50%{opacity:.25}}
