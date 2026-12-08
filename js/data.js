@@ -163,6 +163,7 @@
   const mask = (t) => (t == null ? t : clean(t).text);
   const hasBad = (t) => { BAD.lastIndex = 0; const r = BAD.test(String(t || "")); BAD.lastIndex = 0; return r; };
   const cleanInsta = (v) => { v = String(v || "").trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/\/.*$/, ""); if (v && !/^[A-Za-z0-9._]{1,30}$/.test(v)) throw new Error("Ник Instagram: только латиница, цифры, точка и _"); return v || null; };
+  const MEDIA_LABEL = { image: "📷 Фото", video: "🎬 Видео", voice: "🎤 Голосовое", location: "📍 Место", post: "📰 Публикация" };
   function validateChatFile(f) {
     const t = f.type || "";
     if (/^image\//.test(t)) { if (f.size > (CFG.MAX_IMAGE_MB || 15) * 1048576) throw new Error("Фото слишком большое"); return "image"; }
@@ -419,6 +420,13 @@
     const pubProfile = (x) => x && { id: x.id, nickname: x.nickname || null, name: x.name, avatar_url: x.avatar_url, district: x.district, instagram: x.instagram || null, created_at: x.created_at,
       gender: x.gender || null, verified: !!x.verified, last_seen_at: x.show_seen === false ? null : x.last_seen_at || null, banned: !!x.banned, bio: x.bio || null, cover_url: x.cover_url || null };
     function shapeMsg(m) { return { ...m }; }
+    // демо: друг из демо-аккаунтов отвечает в личном чате
+    function demoReply(c, u) {
+      if (!c || c.kind !== "dm") return;
+      const other = c.user_a === u.id ? c.user_b : c.user_a;
+      if (!String(other).startsWith("u-") || db.chatMsgs.some((m) => m.chat_id === c.id && m.sender_id === other && Date.now() - new Date(m.created_at) < 60e3)) return;
+      setTimeout(() => { db.chatMsgs.push({ id: uid(), chat_id: c.id, sender_id: other, kind: "text", text: ["Привет! 👋", "Отлично, договорились 🙂", "Посмотрю и отвечу", "👍"][Math.floor(Math.random() * 4)], mod_status: "ok", created_at: nowISO() }); save(); emit("chatmsg", { chat_id: c.id }); }, 2500);
+    }
     function demoWelcome(u) {
       // демо: заявка в друзья и прошедшая встреча, по которой можно оставить отзыв
       if (!db.friends.some((f) => f.addressee_id === u.id)) {
@@ -639,12 +647,14 @@
         const blocked = blockedByMe();
         const mine = new Set(db.events.filter((e) => e.chat_id && (e.host_id === u.id || e.cohost_id === u.id || db.members.some((m) => m.post_id === e.post_id && m.user_id === u.id && m.status === "going"))).map((e) => e.chat_id));
         const dist = (u.district || "").replace(/ район$/, "");
-        return db.chats.filter((c) => c.kind === "city" || mine.has(c.id) || (c.kind === "district" && c.title.startsWith(dist) && dist)).map((c) => {
+        return db.chats.filter((c) => (c.kind === "dm" ? (c.user_a === u.id || c.user_b === u.id) && !isBlocked(c.user_a, c.user_b) && db.chatMsgs.some((m) => m.chat_id === c.id) : c.kind === "city" || mine.has(c.id) || (c.kind === "district" && c.title.startsWith(dist) && dist))).map((c) => {
           const ms = db.chatMsgs.filter((m) => m.chat_id === c.id && m.mod_status === "ok" && !blocked.has(m.sender_id)).sort((a, b) => a.created_at.localeCompare(b.created_at));
           const last = ms[ms.length - 1]; const lw = last && db.users.find((x) => x.id === last.sender_id);
           const lr = (u.chatRead || {})[c.id] || "";
-          return { id: c.id, kind: c.kind, title: c.title, district: c.district, post_id: c.post_id, last_message_at: last ? last.created_at : null, last_text: last ? last.text : null, last_nick: lw ? lw.nickname : null,
-            unread: ms.filter((m) => m.sender_id !== u.id && m.created_at > lr).length, member: true, role: null };
+          const o = c.kind === "dm" ? db.users.find((x) => x.id === (c.user_a === u.id ? c.user_b : c.user_a)) : null;
+          return { id: c.id, kind: c.kind, title: c.title, district: c.district, post_id: c.post_id, last_message_at: last ? last.created_at : null, last_text: last ? last.text || MEDIA_LABEL[last.kind] : null, last_nick: lw ? lw.nickname : null,
+            unread: ms.filter((m) => m.sender_id !== u.id && m.created_at > lr).length, member: true, role: null,
+            other_id: o ? o.id : null, other_nick: o ? o.nickname : null, other_avatar: o ? o.avatar_url : null, other_seen: o && o.show_seen !== false ? o.last_seen_at || null : null, friend: c.kind === "dm" ? !!(o && fol(c.user_a, c.user_b) && fol(c.user_b, c.user_a)) : null };
         }).sort((a, b) => (b.kind === "city") - (a.kind === "city") || String(b.last_message_at).localeCompare(String(a.last_message_at)));
       },
       async chatPage(chatId, before) {
@@ -654,18 +664,47 @@
             const w = db.users.find((x) => x.id === m.sender_id) || {}, r = m.reply_to && db.chatMsgs.find((x) => x.id === m.reply_to), rw = r && db.users.find((x) => x.id === r.sender_id);
             const rs = db.reactions.filter((x) => x.message_id === m.id && !blocked.has(x.user_id)); const agg = {}; rs.forEach((x) => (agg[x.emoji] = (agg[x.emoji] || 0) + 1));
             return { id: m.id, chat_id: m.chat_id, sender_id: m.sender_id, nickname: w.nickname, avatar_url: w.avatar_url, text: m.text, mod_status: m.mod_status, created_at: m.created_at,
-              reply_to: m.reply_to || null, reply_nick: rw ? rw.nickname : null, reply_text: r ? r.text.slice(0, 80) : null, reactions: agg, mine_reactions: u ? rs.filter((x) => x.user_id === u.id).map((x) => x.emoji) : [] };
+              reply_to: m.reply_to || null, reply_nick: rw ? rw.nickname : null, reply_text: r ? (r.text || MEDIA_LABEL[r.kind] || "").slice(0, 80) : null, reactions: agg, mine_reactions: u ? rs.filter((x) => x.user_id === u.id).map((x) => x.emoji) : [],
+              kind: m.kind || "text", media_url: m.media_url || null, duration: m.duration || null, lat: m.lat ?? null, lng: m.lng ?? null, ref_post: m.ref_post || null };
           });
       },
       async chatSend(chatId, text, key, replyTo) {
         const u = need(); const c = db.chats.find((x) => x.id === chatId); if (!c) throw new Error("Чат не найден");
+        if (c.kind === "dm" && !(fol(c.user_a, c.user_b) && fol(c.user_b, c.user_a))) throw new Error("Писать можно только друзьям — подпишитесь друг на друга");
         if (key) { const ex = db.chatMsgs.find((m) => m.sender_id === u.id && m.client_key === key); if (ex) return ex; }
         const r = cleanOrThrow(String(text || "").trim().slice(0, 1000), "chat"); if (!r.text) throw new Error("Пустое сообщение");
         const recent = db.chatMsgs.filter((m) => m.sender_id === u.id && Date.now() - new Date(m.created_at) < 60e3);
         if (recent.length >= 10) throw new Error("Слишком часто. Попробуйте немного позже");
         if (recent.some((m) => m.raw === text.trim())) throw new Error("Такое же сообщение уже отправлено. Подождите минуту");
         const m = { id: uid(), chat_id: chatId, sender_id: u.id, text: r.text, raw: text.trim(), client_key: key || null, reply_to: replyTo || null, mod_status: r.verdict === "hold" ? "pending" : "ok", created_at: nowISO() };
-        db.chatMsgs.push(m); (u.chatRead = u.chatRead || {})[chatId] = m.created_at; save(); emit("chatmsg", m); return m;
+        db.chatMsgs.push(m); (u.chatRead = u.chatRead || {})[chatId] = m.created_at; save(); emit("chatmsg", m); demoReply(c, u); return m;
+      },
+      async dmOpen(other) {
+        const u = need(); if (other === u.id) throw new Error("Нельзя написать самому себе");
+        if (isBlocked(u.id, other)) throw new Error("Пользователь недоступен");
+        const a = u.id < other ? u.id : other, b = u.id < other ? other : u.id;
+        let c = db.chats.find((x) => x.kind === "dm" && x.user_a === a && x.user_b === b);
+        if (!c) {
+          if (!(fol(u.id, other) && fol(other, u.id))) throw new Error("Писать можно только друзьям — подпишитесь друг на друга");
+          c = { id: "dm-" + uid(), kind: "dm", title: "Личный чат", user_a: a, user_b: b, district: null, post_id: null }; db.chats.push(c); save();
+        }
+        return c.id;
+      },
+      async chatSendMedia(chatId, { kind, file, text, duration, lat, lng, post, key, replyTo }) {
+        const u = need(); const c = db.chats.find((x) => x.id === chatId); if (!c) throw new Error("Чат не найден");
+        if (c.kind !== "dm") throw new Error("В общем чате можно отправлять только текст");
+        if (!(fol(c.user_a, c.user_b) && fol(c.user_b, c.user_a))) throw new Error("Писать можно только друзьям — подпишитесь друг на друга");
+        if (key) { const ex = db.chatMsgs.find((m) => m.sender_id === u.id && m.client_key === key); if (ex) return ex; }
+        let media_url = null;
+        if (file) {
+          const k = validateChatFile(file); if (file.size > 4 * 1048576 && k !== "image") throw new Error("В демо-режиме видео и голосовые до 4 МБ");
+          media_url = await blobToDataURL(k === "image" ? await compressImage(file, 1000, 0.7) : file);
+        }
+        if (kind === "location" && (lat == null || lng == null)) throw new Error("Место не определено");
+        const cap = text ? cleanOrThrow(String(text).trim().slice(0, 1000), "chat").text : null;
+        const m = { id: uid(), chat_id: chatId, sender_id: u.id, kind, text: cap || null, media_url, duration: duration ? Math.round(duration) : null, lat: lat ?? null, lng: lng ?? null, ref_post: post || null,
+          client_key: key || null, reply_to: replyTo || null, mod_status: "ok", created_at: nowISO() };
+        db.chatMsgs.push(m); (u.chatRead = u.chatRead || {})[chatId] = m.created_at; save(); emit("chatmsg", m); demoReply(c, u); return m;
       },
       async chatRead(chatId) { const u = me(); if (!u) return; (u.chatRead = u.chatRead || {})[chatId] = nowISO(); save(); },
       async chatReact(msgId, emoji) { const u = need(); const i = db.reactions.findIndex((x) => x.message_id === msgId && x.user_id === u.id && x.emoji === emoji); if (i >= 0) { db.reactions.splice(i, 1); save(); return false; } db.reactions.push({ message_id: msgId, user_id: u.id, emoji }); save(); return true; },
@@ -1396,7 +1435,26 @@
       async meetingExclude(postId, target, reason) { const { error } = await sb.rpc("meeting_exclude", { p_post: postId, p_user: target, p_reason: reason || "" }); if (error) fail(error); },
       /* ---------- общие чаты ---------- */
       async chatList() { if (!session) return []; const { data, error } = await sb.rpc("chat_list"); if (error) fail(error); return data || []; },
-      async chatPage(chatId, before) { const { data, error } = await sb.rpc("chat_page", { p_chat: chatId, p_before: before || null, p_limit: 40 }); if (error) fail(error); return data || []; },
+      async chatPage(chatId, before) { const { data, error } = await sb.rpc("chat_page", { p_chat: chatId, p_before: before || null, p_limit: 40 }); if (error) fail(error); return signChat(data || []); },
+      // личный чат: только с другом (взаимная подписка)
+      async dmOpen(userId) { need(); const { data, error } = await sb.rpc("dm_open", { p_user: userId }); if (error) fail(error); return data; },
+      // вложение в личный чат: фото, видео, голосовое, место, публикация
+      async chatSendMedia(chatId, { kind, file, text, duration, lat, lng, post, key, replyTo }, onPct) {
+        const u = need(); let path = null;
+        if (file) {
+          const k = validateChatFile(file);
+          if ((kind === "voice") !== (k === "audio")) throw new Error("Неподходящий файл");
+          const blob = k === "image" ? await compressImage(file, 1600, 0.82) : file;
+          const type = k === "image" ? "image/jpeg" : (file.type || "application/octet-stream").split(";")[0];
+          const ext = k === "image" ? "jpg" : (type.split("/")[1] || "bin").replace("quicktime", "mov").replace("mpeg", "mp3").replace("x-m4a", "m4a");
+          path = `${u.id}/${chatId}/${Date.now()}-${Math.random().toString(16).slice(2, 8)}.${ext}`;
+          await uploadBlob(path, blob, type, onPct, "chat-media");
+        }
+        const { data, error } = await sb.rpc("chat_send_media", { p_chat: chatId, p_kind: kind, p_key: key, p_text: text || null, p_path: path,
+          p_duration: duration ? Math.round(duration) : null, p_lat: lat ?? null, p_lng: lng ?? null, p_post: post || null, p_reply: replyTo || null });
+        if (error) { if (path) sb.storage.from("chat-media").remove([path]).catch(() => {}); fail(error); }
+        await signChat([data]); return data;
+      },
       async chatSend(chatId, text, key, replyTo) { const { data, error } = await sb.rpc("chat_send2", { p_chat: chatId, p_text: text, p_key: key, p_reply: replyTo || null }); if (error) fail(error); return data; },
       async chatRead(chatId) { if (session) await sb.rpc("chat_read", { p_chat: chatId }); },
       async chatReact(msgId, emoji) { const { data, error } = await sb.rpc("chat_react", { p_msg: msgId, p_emoji: emoji }); if (error) fail(error); return data; },

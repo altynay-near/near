@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "15.2";
+  const APP_VERSION = "15.3";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -476,7 +476,7 @@ const CFG = window.NEAR_CONFIG || {};
     setTimeout(() => {
       if (it.t === "like") doLike(it.a); else if (it.t === "save") doSave(it.a); else if (it.t === "join") doJoin(it.a);
       else if (it.t === "create") openCreate({ type: it.a || undefined }); else if (it.t === "comments") openPost(it.a, true);
-      else if (it.t === "chat") startChat(it.a); else if (it.t === "sos") go("sv-sos"); else if (it.t === "notif") go("sv-notif");
+      else if (it.t === "chat") { if (it.a) openConv(it.a); else startChat(); } else if (it.t === "sos") go("sv-sos"); else if (it.t === "notif") go("sv-notif");
     }, 400);
   }
   function formErr(form, msg) { const e = form.querySelector("[data-err]"); e.textContent = msg; e.classList.add("on"); }
@@ -1894,7 +1894,17 @@ const CFG = window.NEAR_CONFIG || {};
   }
 
   function postLink(p) { return location.origin + location.pathname + "#post=" + p.id; }
-  async function sharePost(p) {
+  async function sharePost(p, direct) {
+    if (!direct && user) {
+      openSheet("Поделиться", `<button class="opt-row" id="shFriend">💬 Отправить другу<span>›</span></button><button class="opt-row" id="shLink">🔗 Поделиться ссылкой<span>›</span></button>`);
+      $("shLink").onclick = () => { closeSheet(); sharePost(p, true); };
+      $("shFriend").onclick = async () => {
+        const f = await pickFriend("Отправить другу"); if (!f) return;
+        try { const cid = await api.dmOpen(f.id); await api.chatSendMedia(cid, { kind: "post", post: p.id, key: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) }); toast("✓ Отправлено @" + (f.nickname || f.name)); refreshChatBadge(); }
+        catch (e) { toast(e.message); }
+      };
+      return;
+    }
     const data = { title: "NEAR", text: p.text.slice(0, 120), url: postLink(p) };
     try { if (navigator.share) { await navigator.share(data); return; } } catch (e) { if (e.name === "AbortError") return; }
     try { await navigator.clipboard.writeText(data.url); toast("🔗 Ссылка скопирована"); } catch (e) { toast(data.url); }
@@ -3631,19 +3641,21 @@ const CFG = window.NEAR_CONFIG || {};
       ${instaBtn(u)}</div>
       ${followStats(u.id, { posts: u.posts, followers: u.followers, following_count: u.following_count, friends: u.friends }, "uc")}
       ${relLine(u)}
-      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts">${followBtn(u)}<button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button><button class="iconbtn" id="uMore">⋯</button></div>`}
+      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts">${followBtn(u)}${u.following && u.followed_by ? '<button class="btn btn-ghost" id="uWrite">💬 Написать</button>' : '<button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button>'}<button class="iconbtn" id="uMore">⋯</button></div>`}
       <div id="uRep">${repSkeleton()}</div>
       ${user && user.is_mod && user.id !== u.id ? `<button class="more" id="uBan">🛡 Открыть в NEAR Shield</button>` : ""}
       <div class="lbl">Публикации</div><div id="uPosts"><div class="spin"></div></div>`;
     wireFollowStats(u.id, "uc");
     if ($("uFollow")) $("uFollow").onclick = () => toggleFollow(u, $("uFollow"));
+    if ($("uWrite")) $("uWrite").onclick = () => startChat(u.id);
     const reload = () => openUser(u.id);
     if ($("uBan")) $("uBan").onclick = async () => { await ShieldAdmin.open(); ShieldAdmin.card(u.id); };
     loadRep($("uRep"), u.id, false);
     if ($("uUnblock")) $("uUnblock").onclick = async () => { try { await api.unblock(u.id); toast("Разблокирован(а)"); wide = null; feedDirty = true; reload(); } catch (e) { toast(e.message); } };
     if ($("uMsg")) $("uMsg").onclick = () => openReviews(u.id, "@" + (u.nickname || u.name));
     if ($("uMore")) $("uMore").onclick = () => {
-      openSheet(u.name, `<button class="opt-row" id="umRep">⚑ Пожаловаться на пользователя<span>›</span></button><button class="opt-row" id="umBlock" style="color:#ff8a95">🚫 Заблокировать<span></span></button>`);
+      openSheet(u.name, `${u.following && u.followed_by ? '<button class="opt-row" id="umRev">⭐ Отзывы<span>›</span></button>' : ""}<button class="opt-row" id="umRep">⚑ Пожаловаться на пользователя<span>›</span></button><button class="opt-row" id="umBlock" style="color:#ff8a95">🚫 Заблокировать<span></span></button>`);
+      if ($("umRev")) $("umRev").onclick = () => { closeSheet(); openReviews(u.id, "@" + (u.nickname || u.name)); };
       $("umRep").onclick = () => reportSheet({ type: "user", id: u.id, user_id: u.id, label: "пользователя" });
       $("umBlock").onclick = () => blockUser(u.id, u.name, reload);
     };
@@ -3783,7 +3795,7 @@ const CFG = window.NEAR_CONFIG || {};
 
 /* ===== 80-chat.js ===== */
 /* =====================================================
-     ОБЩИЕ ЧАТЫ (город, район, встреча) и друзья. Личных сообщений нет (v14.8).
+     ЧАТЫ: общий чат города и района (только текст), личные чаты друзей (v15.3), чаты встреч
      ===================================================== */
   let chTab = "general", chatSeen = -1, convId = null, convInfo = null, replyTo = null, genRoom = null, meetOld = false;
   const meetCache = new Map();
@@ -3827,7 +3839,10 @@ const CFG = window.NEAR_CONFIG || {};
       const list = await api.chatList();
       const meets = list.filter((c) => c.kind === "meeting"), mu = meets.reduce((t, c) => t + (c.unread || 0), 0);
       $("meetBadge").textContent = mu > 99 ? "99+" : mu; $("meetBadge").classList.toggle("hidden", !mu);
+      const dms = list.filter((c) => c.kind === "dm"), du = dms.reduce((t, c) => t + (c.unread || 0), 0);
+      $("dmBadge").textContent = du > 99 ? "99+" : du; $("dmBadge").classList.toggle("hidden", !du);
       if (chTab === "general") return renderGeneral(list);
+      if (chTab === "dm") return renderDms(list, dms);
       if (chTab === "meet") {
         if (!box.querySelector(".mt-row")) box.innerHTML = '<div class="spin"></div>';
         const posts = await Promise.all(meets.map(meetPost));
@@ -3842,6 +3857,40 @@ const CFG = window.NEAR_CONFIG || {};
         return;
       }
     } catch (e) { box.classList.remove("hidden"); $("chGeneral").classList.add("hidden"); box.innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}<br><button class="btn btn-main mt12" id="chRetry">Повторить</button></div>`; $("chRetry").onclick = renderChats; }
+  }
+  // "Личные": закрепленный общий чат Алматы и переписки с друзьями
+  function renderDms(list, dms) {
+    const city = list.find((c) => c.kind === "city");
+    $("chBody").innerHTML = `<button class="dm-new" id="dmNew"><span>✏️</span><b>Написать другу</b><small>друзья — те, кто подписан друг на друга</small></button>
+      ${city ? `<button class="dm-row dm-pin" data-gotab="general"><span class="ch-room-ic k-city">${CH_IC.city}</span><span class="dm-tx"><b>📌 ${esc(firstLine(city.title))}</b><span translate="no">${city.last_text ? esc(city.last_nick || "") + ": " + esc(city.last_text) : "Общий чат города · только текст"}</span></span>${city.last_message_at ? `<i class="dm-time">${shortTime(city.last_message_at)}</i>` : ""}</button>` : ""}
+      ${dms.length ? dms.map((c) => `<button class="dm-row${c.unread ? " unread" : ""}" data-conv="${c.id}"><span class="ava-w">${ava({ name: c.other_nick || "?", avatar_url: c.other_avatar })}${c.other_seen && Date.now() - new Date(c.other_seen) < 5 * 60e3 ? '<i class="on-dot"></i>' : ""}</span>
+        <span class="dm-tx"><b translate="no">@${esc(c.other_nick || "пользователь")}</b><span translate="no">${c.last_nick && user && c.last_nick === user.nickname ? "Вы: " : ""}${esc(c.last_text || "")}</span></span>
+        <span class="dm-side">${c.last_message_at ? `<i class="dm-time">${shortTime(c.last_message_at)}</i>` : ""}${c.unread ? `<span class="badge-n">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}</span></button>`).join("")
+        : `<div class="empty dm-empty"><b>Личных переписок пока нет</b>Писать можно друзьям — тем, кто подписан на вас и на кого подписаны вы. Можно отправлять фото, видео, голосовые, место и публикации</div>`}`;
+    $("dmNew").onclick = () => pickFriend("Написать другу").then((f) => f && openDm(f.id)).catch((e) => toast(e.message));
+  }
+  // выбор друга: для новой переписки и для отправки публикации
+  function pickFriend(title) {
+    return new Promise(async (res) => {
+      openSheet(title, '<div class="spin"></div>');
+      try {
+        const list = await api.friends();
+        $("bsList").innerHTML = list.length ? `<input class="qin" id="pfQ" placeholder="Поиск по никнейму" autocomplete="off"><div id="pfList">${list.map((x) => `<button class="u-row" data-pf="${x.id}" data-n="${esc((x.nickname || x.name || "").toLowerCase())}">${ava(x)}<div class="tx"><b translate="no">@${esc(x.nickname || x.name)}</b><span>${esc(x.district || "Алматы")}</span></div><span class="chev">›</span></button>`).join("")}</div>`
+          : '<div class="empty"><b>Друзей пока нет</b>Друзья — те, кто подписан друг на друга. Подпишитесь на соседей в их профиле</div>';
+        if ($("pfQ")) $("pfQ").oninput = () => { const q = $("pfQ").value.trim().toLowerCase().replace(/^@/, ""); qa("[data-pf]", $("bsList")).forEach((b) => b.classList.toggle("hidden", !!q && !b.dataset.n.includes(q))); };
+        qa("[data-pf]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); res(list.find((x) => x.id === b.dataset.pf)); }));
+      } catch (e) { $("bsList").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    });
+  }
+  async function openDm(userId) {
+    if (!requireAuth("Войдите, чтобы писать друзьям")) return;
+    try {
+      const cid = await api.dmOpen(userId);
+      let info = (await api.chatList().catch(() => [])).find((c) => c.id === cid);
+      if (!info) { const p = await api.getProfile(userId).catch(() => ({})); info = { id: cid, kind: "dm", title: "Личный чат", other_id: userId, other_nick: p.nickname || p.name, other_avatar: p.avatar_url, other_seen: p.last_seen_at, friend: true }; }
+      await openConv(cid, { info });
+    }
+    catch (e) { toast(e.message); }
   }
   // "Общий чат": чат города (и района, если указан) прямо во вкладке
   function renderGeneral(list) {
@@ -3861,6 +3910,7 @@ const CFG = window.NEAR_CONFIG || {};
     let b;
     if ((b = e.target.closest("[data-accept]"))) { try { await api.acceptFriend(b.dataset.accept); toast("🤝 Теперь вы друзья"); renderChats(); refreshChatBadge(); } catch (er) { toast(er.message); } return; }
     if ((b = e.target.closest("[data-decline]"))) { try { await api.removeFriend(b.dataset.decline); toast("Заявка удалена"); renderChats(); refreshChatBadge(); } catch (er) { toast(er.message); } return; }
+    if ((b = e.target.closest("[data-gotab]"))) { chTab = b.dataset.gotab; return renderChats(); }
     if ((b = e.target.closest("[data-conv]"))) return openConv(b.dataset.conv);
     if ((b = e.target.closest("[data-user]"))) return openUser(b.dataset.user);
   };
@@ -3875,8 +3925,8 @@ const CFG = window.NEAR_CONFIG || {};
       chatSeen = m;
     } catch (e) {}
   }
-  // личных сообщений нет: из профиля можно добавить в друзья или встретиться в общем чате
-  function startChat() { toast("Личных сообщений в NEAR нет. Общайтесь в общих чатах и чатах встреч"); hist = []; go("v-chats", false); }
+  // личные сообщения — только друзьям (взаимная подписка)
+  function startChat(userId) { if (userId) return openDm(userId); chTab = "dm"; hist = []; go("v-chats", false); }
 
   /* поиск по никнейму */
   let fT = null;
@@ -3912,14 +3962,30 @@ const CFG = window.NEAR_CONFIG || {};
     $("convMsgs").innerHTML = '<div class="spin"></div>';
     if (!info) { const list = await api.chatList().catch(() => []); info = list.find((c) => c.id === cid); }
     convInfo = info || { id: cid, title: "Чат", kind: "city" };
+    setComposerMode();
     if (!embed) await convHeader();
     try { const rows = await api.chatPage(cid); if (convId !== cid) return; rows.forEach((m) => Conv.msgs.set(m.id, m)); render(true); api.chatRead(cid).catch(() => {}); refreshChatBadge(); }
     catch (e) { $("convMsgs").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
     Conv.sub();
   }
+  // вложения — только в личном чате; если дружба закончилась, писать нельзя
+  function setComposerMode() {
+    const dm = convInfo && convInfo.kind === "dm", locked = dm && convInfo.friend === false;
+    $("attBtn").classList.toggle("hidden", !dm);
+    $("composer").classList.toggle("hidden", !!locked);
+    $("dmLocked").classList.toggle("hidden", !locked);
+    if (locked) $("dmLocked").innerHTML = `Вы больше не друзья — новые сообщения недоступны. История сохранена<button class="btn btn-ghost mt12" data-user="${convInfo.other_id}">Открыть профиль</button>`;
+    $("msgIn").placeholder = dm ? "Сообщение..." : "Сообщение в общий чат...";
+  }
+  $("dmLocked").onclick = (e) => { const b = e.target.closest("[data-user]"); if (b) openUser(b.dataset.user); };
   // шапка чата встречи: дата, место, заполненность
   async function convHeader() {
     const c = convInfo, meet = c.kind === "meeting";
+    if (c.kind === "dm") {
+      $("convWho").innerHTML = `<button class="dm-who" data-user="${c.other_id}">${ava({ name: c.other_nick || "?", avatar_url: c.other_avatar })}<div><b translate="no">@${esc(c.other_nick || "")}</b><small>${c.other_seen ? (Date.now() - new Date(c.other_seen) < 5 * 60e3 ? "в сети" : "был(а) " + timeAgo(c.other_seen)) : "друг"}</small></div></button>`;
+      $("convWho").querySelector("[data-user]").onclick = () => openUser(c.other_id);
+      $("convMeet").classList.add("hidden"); $("convMeet").innerHTML = ""; return;
+    }
     const p = meet ? await meetPost(c) : null, e = p && p.event;
     const ic = meet ? (e && MEET_IC[e.meet_cat]) || CH_IC.meeting : CH_IC[c.kind] || CH_IC.city;
     const sub = meet ? (e ? `${meetCount(e)}${e.capacity ? "/" + meetTotal(e) : ""} ${plural(meetTotal(e) || meetCount(e), "участник", "участника", "участников")}` : "Участники встречи") : c.kind === "city" ? "Городское сообщество" : "Чат района";
@@ -3954,12 +4020,35 @@ const CFG = window.NEAR_CONFIG || {};
       ${mine ? "" : `<button class="g-ava" data-user="${m.sender_id}" aria-label="${esc(m.nickname || "")}">${ava({ name: m.nickname || "?", avatar_url: m.avatar_url }, col)}</button>`}
       <div class="g-b" data-mmenu="${m.id}">${mine ? "" : `<b class="g-nick" data-user="${m.sender_id}" style="color:${col}" translate="no">${esc(m.nickname || "")}</b>`}
         ${m.reply_to ? `<div class="g-reply" translate="no"><b>${esc(rnick)}</b><span>${esc(m.reply_text || "")}</span></div>` : ""}
-        <div class="g-t" translate="no">${esc(m.text)}<span class="g-m">${m.mod_status === "pending" ? "на проверке · " : ""}${m.pending ? "🕓" : new Date(m.created_at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" })}${mine && !m.pending ? " ✓" : ""}</span></div></div>
+        ${mediaHtml(m)}
+        ${m.text || !m.kind || m.kind === "text" ? `<div class="g-t" translate="no">${esc(m.text || "")}<span class="g-m">` : `<div class="g-t g-t0"><span class="g-m">`}${m.mod_status === "pending" ? "на проверке · " : ""}${m.pending ? "🕓" : new Date(m.created_at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" })}${mine && !m.pending ? " ✓" : ""}</span></div></div>
       ${reacts}</div>`;
+  }
+  const fmtSec = (s) => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const postCache = new Map();
+  function mediaHtml(m) {
+    const k = m.kind || "text";
+    if (k === "text") return "";
+    if (m.pending && m.upload) return `<div class="g-up">⏳ ${esc(m.upload)}</div>`;
+    if (k === "image") return m.media_url ? `<button class="g-img" data-img="${esc(m.media_url)}"><img src="${esc(m.media_url)}" alt="Фото" loading="lazy"></button>` : '<div class="g-up">📷 Фото недоступно</div>';
+    if (k === "video") return m.media_url ? `<video class="g-vid" src="${esc(m.media_url)}" controls playsinline preload="metadata"></video>` : '<div class="g-up">🎬 Видео недоступно</div>';
+    if (k === "voice") return m.media_url ? `<div class="g-voice"><span>🎤</span><audio src="${esc(m.media_url)}" controls preload="metadata"></audio>${m.duration ? `<i>${fmtSec(m.duration)}</i>` : ""}</div>` : '<div class="g-up">🎤 Голосовое недоступно</div>';
+    if (k === "location") return `<a class="g-loc" href="https://2gis.kz/almaty/geo/${m.lng}%2C${m.lat}" target="_blank" rel="noopener"><span class="g-loc-map"><i>📍</i></span><span><b>Место</b><small>Открыть в 2ГИС · маршрут</small></span></a>`;
+    if (k === "post") {
+      const p = postCache.get(m.ref_post);
+      if (!p && m.ref_post) api.getPost(m.ref_post).then((x) => { if (x) { postCache.set(m.ref_post, x); render(); } }).catch(() => postCache.set(m.ref_post, null));
+      if (!p) return `<button class="g-post" data-opost="${m.ref_post || ""}"><span class="g-post-t">📰 Публикация${p === null ? " недоступна" : "..."}</span></button>`;
+      const c = CATS[p.category] || {}, md = (p.media || [])[0], src = md && (md.thumb || md.poster || (md.type === "image" ? md.url : ""));
+      return `<button class="g-post" data-opost="${p.id}">${src ? `<span class="g-post-img" style="background-image:url('${esc(src)}')"></span>` : ""}<span class="g-post-t"><em style="color:${c.c || "inherit"}">${c.e || ""} ${esc(c.n || "Публикация")}</em><span translate="no">${esc((p.text || "").slice(0, 110))}</span></span></button>`;
+    }
+    return "";
   }
   $("convMsgs").onclick = async (e) => {
     let b;
     if ((b = e.target.closest("[data-user]"))) return openUser(b.dataset.user);
+    if ((b = e.target.closest("[data-img]"))) return openViewer(b.dataset.img);
+    if ((b = e.target.closest("[data-opost]"))) { if (b.dataset.opost) openPost(b.dataset.opost); return; }
+    if (e.target.closest("a, video, audio")) return;
     if ((b = e.target.closest("[data-react]"))) return react(b.dataset.react, b.dataset.e);
     if ((b = e.target.closest("[data-mmenu]"))) return msgMenu(b.dataset.mmenu);
   };
@@ -3974,17 +4063,24 @@ const CFG = window.NEAR_CONFIG || {};
     const m = Conv.msgs.get(id); if (!m) return;
     const mine = user && m.sender_id === user.id, host = convInfo && convInfo.kind === "meeting" && ["host", "cohost"].includes(convInfo.role);
     openSheet("Сообщение", `<div class="rx-pick">${REACT.map((e) => `<button data-pick="${e}" aria-label="Реакция ${e}">${e}</button>`).join("")}</div>
-      <button class="opt-row" id="mmReply">↩️ Ответить</button><button class="opt-row" id="mmCopy">📋 Скопировать текст</button>
+      <button class="opt-row" id="mmReply">↩️ Ответить</button>${m.text ? '<button class="opt-row" id="mmCopy">📋 Скопировать текст</button>' : ""}
       ${mine ? "" : `<button class="opt-row" id="mmReport">🚩 Пожаловаться</button>`}${host && !mine ? `<button class="opt-row danger" id="mmRestrict">⏸ Ограничить в этом чате на 24 часа</button>` : ""}`);
     qa("[data-pick]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); react(id, b.dataset.pick); }));
-    $("mmReply").onclick = () => { closeSheet(); replyTo = m; $("cvReply").querySelector("span").innerHTML = `Ответ <b>@${esc(m.nickname || "")}</b>: ${esc(m.text.slice(0, 60))}`; $("cvReply").classList.remove("hidden"); $("msgIn").focus(); };
-    $("mmCopy").onclick = () => { closeSheet(); navigator.clipboard && navigator.clipboard.writeText(m.text).then(() => toast("Скопировано")); };
+    $("mmReply").onclick = () => { closeSheet(); replyTo = m; $("cvReply").querySelector("span").innerHTML = `Ответ <b>@${esc(m.nickname || "")}</b>: ${esc((m.text || MLABEL[m.kind] || "").slice(0, 60))}`; $("cvReply").classList.remove("hidden"); $("msgIn").focus(); };
+    if ($("mmCopy")) $("mmCopy").onclick = () => { closeSheet(); navigator.clipboard && navigator.clipboard.writeText(m.text).then(() => toast("Скопировано")); };
     if ($("mmReport")) $("mmReport").onclick = () => { closeSheet(); reportSheet({ type: "chat_message", id, user_id: m.sender_id, label: "сообщение" }); };
     if ($("mmRestrict")) $("mmRestrict").onclick = async () => { closeSheet(); try { await api.chatRestrict(convId, m.sender_id, 24); toast("Участник ограничен в этом чате на 24 часа"); } catch (er) { toast(er.message); } };
   }
   $("cvReplyX").onclick = () => { replyTo = null; $("cvReply").classList.add("hidden"); };
   $("convMenu").onclick = () => {
     if (!convInfo) return;
+    if (convInfo.kind === "dm") {
+      openSheet("@" + (convInfo.other_nick || ""), `<button class="opt-row" id="cmProf">👤 Профиль</button><button class="opt-row" id="cmRules">📜 Правила общения</button><button class="opt-row danger" id="cmBlock">🚫 Заблокировать</button>`);
+      $("cmProf").onclick = () => { closeSheet(); openUser(convInfo.other_id); };
+      $("cmRules").onclick = () => { closeSheet(); showRules(); };
+      $("cmBlock").onclick = () => { closeSheet(); blockUser(convInfo.other_id, "@" + convInfo.other_nick, () => { hist = []; chTab = "dm"; go("v-chats", false); }); };
+      return;
+    }
     openSheet(convInfo.title, `${convInfo.kind === "meeting" && convInfo.post_id ? `<button class="opt-row" id="cmMeet">🤝 Открыть встречу</button>` : ""}<button class="opt-row" id="cmRules">📜 Правила общения</button>`);
     if ($("cmMeet")) $("cmMeet").onclick = () => { closeSheet(); openPost(convInfo.post_id); };
     $("cmRules").onclick = () => { closeSheet(); showRules(); };
@@ -4003,6 +4099,70 @@ const CFG = window.NEAR_CONFIG || {};
     } catch (er) { Conv.msgs.delete(tmp.id); render(); inp.value = text; if (!gateError(er)) toast(er.message); }
   };
   function stopRec() {}
+  /* ---------- вложения в личном чате: фото, видео, голосовое, место, публикация ---------- */
+  const MLABEL = { image: "Фото", video: "Видео", voice: "Голосовое", location: "Место", post: "Публикация" };
+  async function sendMedia(opts, label) {
+    if (!convId || !convInfo || convInfo.kind !== "dm") return;
+    const cid = convId, key = uuid(), rt = replyTo;
+    const tmp = { id: "tmp-" + key, sender_id: user.id, nickname: user.nickname, kind: opts.kind, text: opts.text || null, created_at: new Date().toISOString(), pending: true, upload: opts.file ? label : null,
+      lat: opts.lat, lng: opts.lng, ref_post: opts.post, reply_to: rt && rt.id, reply_nick: rt && rt.nickname, reply_text: rt && (rt.text || MLABEL[rt.kind]) };
+    Conv.msgs.set(tmp.id, tmp); render(true); replyTo = null; $("cvReply").classList.add("hidden");
+    try {
+      const m = await api.chatSendMedia(cid, { ...opts, key, replyTo: rt && rt.id }, (pct) => { tmp.upload = label + (pct ? " " + Math.round(pct) + "%" : ""); if (convId === cid) render(); });
+      if (convId !== cid) return;
+      Conv.msgs.delete(tmp.id); Conv.msgs.set(m.id, { ...tmp, ...m, nickname: user.nickname, pending: false, upload: null, reactions: {}, mine_reactions: [] }); render(true);
+      Obs.track("message_sent", { kind: opts.kind });
+    } catch (er) { Conv.msgs.delete(tmp.id); render(); if (!gateError(er)) toast(er.message); }
+  }
+  $("attBtn").onclick = () => {
+    openSheet("Отправить", `<div class="att-grid"><button data-att="media"><span>🖼</span>Фото или видео</button><button data-att="voice"><span>🎤</span>Голосовое</button><button data-att="loc"><span>📍</span>Мое место</button><button data-att="post"><span>📰</span>Публикация</button></div>`);
+    qa("[data-att]", $("bsList")).forEach((b) => (b.onclick = () => { const a = b.dataset.att; closeSheet(); if (a === "media") $("attFile").click(); else if (a === "voice") recordVoice(); else if (a === "loc") sendLocation(); else sendPostPick(); }));
+  };
+  $("attFile").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    let k; try { k = N.validateChatFile(f); } catch (er) { return toast(er.message); }
+    if (k === "audio") return toast("Голосовое записывается кнопкой 🎤");
+    let duration = null;
+    if (k === "video") { try { const pr = await N.probeVideo(f); duration = pr && pr.duration; if (duration > 180) return toast("Видео длиннее 3 минут"); } catch (er) {} }
+    sendMedia({ kind: k, file: f, duration }, k === "image" ? "Загружаем фото" : "Загружаем видео");
+  };
+  async function sendLocation() {
+    let p = pos;
+    try { const g = await getGeo(true); p = { lat: g.lat, lng: g.lng, real: true }; } catch (er) { if (!pos.real) return toast("Не удалось определить место. Разрешите доступ к геолокации"); }
+    if (!(await confirmSheet("Отправить ваше место?", "Другу придет точка на карте с маршрутом в 2ГИС. Отправляйте место только тем, кому доверяете.", "Отправить"))) return;
+    sendMedia({ kind: "location", lat: p.lat, lng: p.lng });
+  }
+  async function sendPostPick() {
+    openSheet("Отправить публикацию", '<div class="spin"></div>');
+    try {
+      const [mine, saved] = await Promise.all([api.myPosts().catch(() => []), api.savedPosts().catch(() => [])]);
+      const seen = new Set(), list = [...saved, ...mine].filter((p) => !seen.has(p.id) && seen.add(p.id)).slice(0, 40);
+      $("bsList").innerHTML = list.length ? list.map((p) => { const c = CATS[p.category] || {}; return `<button class="u-row" data-sp="${p.id}"><span class="ava" style="background:${c.c || "#555"}22;color:${c.c || "#fff"}">${c.e || "📰"}</span><div class="tx"><b>${esc(c.n || "Публикация")}</b><span translate="no">${esc((p.text || "").slice(0, 70))}</span></div></button>`; }).join("")
+        : '<div class="empty"><b>Нечего отправить</b>Сохраните публикацию 🔖 или нажмите ↗ на публикации в ленте и выберите "Отправить другу"</div>';
+      qa("[data-sp]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); sendMedia({ kind: "post", post: b.dataset.sp }); }));
+    } catch (er) { $("bsList").innerHTML = `<div class="empty">${esc(er.message)}</div>`; }
+  }
+  // голосовое: запись до 2 минут
+  async function recordVoice() {
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast("Запись голоса не поддерживается в этом браузере");
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (er) { return toast("Нет доступа к микрофону"); }
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined), chunks = [], t0 = Date.now();
+    let send = false, timer = null;
+    const stop = (ok) => { send = ok; clearInterval(timer); if (rec.state !== "inactive") rec.stop(); closeSheet(); };
+    rec.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const dur = (Date.now() - t0) / 1000; if (!send) return; if (dur < 1) return toast("Слишком короткое голосовое");
+      const type = (rec.mimeType || mime || "audio/webm").split(";")[0], ext = type.includes("mp4") ? "m4a" : type.includes("aac") ? "aac" : "webm";
+      sendMedia({ kind: "voice", file: new File(chunks, "voice." + ext, { type }), duration: dur }, "Отправляем голосовое");
+    };
+    rec.start(250);
+    openSheet("Голосовое", `<div class="vrec"><span class="vrec-dot"></span><b id="vrT">0:00</b><small>Говорите — до 2 минут</small></div><div class="sheet-btns"><button class="btn btn-ghost" id="vrX">Отмена</button><button class="btn btn-main" id="vrOk">Отправить</button></div>`);
+    $("vrX").onclick = () => stop(false); $("vrOk").onclick = () => stop(true);
+    $("sheetBg").addEventListener("click", () => stop(false), { once: true });
+    timer = setInterval(() => { const sec = (Date.now() - t0) / 1000; if ($("vrT")) $("vrT").textContent = fmtSec(sec); if (sec >= 120) stop(true); }, 250);
+  }
 
 /* ===== 85-moderation.js ===== */
   /* =====================================================
