@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "15.4";
+  const APP_VERSION = "15.5";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -999,6 +999,7 @@ const CFG = window.NEAR_CONFIG || {};
     feedMode = m; feedCat = "all"; FS.friends = m === "friends";
     if (m === "near" && (!R || R > 10000)) setRadius(3000);
     renderModeBar(); saveFeedPrefs(); Obs.track("filter_changed", { mode: m }); feedDirty = true; loadFeed();
+    if (mapReady) { loadedArea = null; loadMapPosts(true); }
   }
   $("cats").innerHTML = modeBarHtml();
   $("cats").onclick = (e) => {
@@ -1890,7 +1891,7 @@ const CFG = window.NEAR_CONFIG || {};
     const status = cfg.st ? `<span class="pc-st${st.done ? " done" : ""}">${cfg.st[st.done ? 1 : 0]}</span>` : st.done ? `<span class="pc-st done">${cfg.done(st)}</span>` : "";
     const hiddenNote = p.status === "hidden" ? `<div class="warn-banner red" style="margin:0 0 12px">Публикация скрыта и ждет проверки модератора. Ее видите только вы${user && user.is_mod ? " и модераторы" : ""}.${mine ? '<div class="wb-acts"><button id="pdAppeal">Обжаловать</button></div>' : ""}</div>` : "";
     const place = t.kv["место"] || t.kv["где"];
-    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span>${PD_IC.chev}</button>`;
+    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span>${PD_IC.chev}</button><button type="button" class="pd-2gis" data-route="${p.id}"><span class="r2-logo sm">2ГИС</span><span><b>Маршрут в 2ГИС</b><small>откроется приложение 2ГИС</small></span><i>↗</i></button>`;
     const info = pcInfo(p, t, st, col);
     // главное действие: встреча — вступить/чат/управлять; потеряно, найдено, обсуждение — написать в комментарии
     let main = "";
@@ -2662,6 +2663,12 @@ const CFG = window.NEAR_CONFIG || {};
     // v15: в кластере считаем публикации по категориям — цвет кластера по самой частой
     const CLP = {}; Object.keys(CATS).forEach((k) => (CLP["n_" + k] = ["+", ["case", ["==", ["get", "cat"], k], 1, 0]]));
     if (!map.getSource("posts")) map.addSource("posts", { type: "geojson", data: empty, cluster: true, clusterRadius: 46, clusterMaxZoom: 16, clusterProperties: CLP });
+    // тепловая карта активности: отдельный источник без кластеров
+    if (!map.getSource("heat")) map.addSource("heat", { type: "geojson", data: empty });
+    if (!map.getLayer("heat")) map.addLayer({ id: "heat", type: "heatmap", source: "heat", layout: { visibility: heatOn ? "visible" : "none" }, paint: {
+      "heatmap-weight": ["get", "w"], "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 9, 0.8, 15, 2.2],
+      "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 9, 16, 13, 34, 16, 60], "heatmap-opacity": 0.85,
+      "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.15, "rgba(110,60,255,.35)", 0.35, "#a63cff", 0.55, "#ff2e88", 0.8, "#ff7a3d", 1, "#ffd23d"] } });
     // невидимый слой: без него MapLibre не строит кластеры для HTML-меток
     if (!map.getLayer("posts-hit")) map.addLayer({ id: "posts-hit", type: "circle", source: "posts", paint: { "circle-radius": 1, "circle-opacity": 0 } });
     drawMe(); setPostsData();
@@ -2678,7 +2685,10 @@ const CFG = window.NEAR_CONFIG || {};
     map.on("style.load", addOverlays);
     map.on("load", () => { $("mapMsg").classList.add("hidden"); });
     // MAP-01: при перемещении карта не грузит данные сама — появляется кнопка "Искать здесь"
-    map.on("moveend", () => { clearTimeout(mapT); mapT = setTimeout(() => { if (mapMode === "screen" && needsArea()) $("mapHere").classList.remove("hidden"); updateCount(); }, 250); });
+    // v15.5: запрос только после окончания движения (debounce 400 мс) и только если вышли за загруженную область;
+    // предыдущий запрос отменяется (AbortController), устаревший ответ отбрасывается по номеру
+    map.on("movestart", () => clearTimeout(mapT));
+    map.on("moveend", () => { clearTimeout(mapT); mapT = setTimeout(() => { if (mapMode === "screen" && needsArea()) loadMapPosts(); else updateCount(); if (heatOn) setHeatData(); }, 400); });
     map.on("render", () => { if (map.getSource("posts") && map.isSourceLoaded("posts")) syncMarkers(); });
     map.on("click", (e) => { if (!e.originalEvent.target.closest(".ml-pin,.ml-cl")) hideMapCard(); });
     map.on("error", (e) => console.warn("map", e && e.error));
@@ -2731,6 +2741,43 @@ const CFG = window.NEAR_CONFIG || {};
     if (!e.target.closest("#geoFix,#feedGeoFix")) return;
     if (await useMyLocation()) { wide = null; feedDirty = true; drawMe(); fitRadius(); loadFeed(); toast("📍 " + geoText().t.replace(/^\S+\s/, "")); }
   });
+
+  /* ---------- тепловая карта: где сейчас происходят события ---------- */
+  let heatOn = false;
+  function heatWeight(p) {
+    const h = (Date.now() - new Date(p.created_at)) / 3600e3, fresh = h < 3 ? 1 : h < 24 ? 0.6 : 0.3;
+    const imp = p.is_sos ? 2 : p.category === "incident" ? 1.5 : p.event ? 1.3 : 1;
+    return Math.min(3, fresh * imp * (1 + Math.min(1, ((p.likes || 0) + (p.comments || 0) * 2 + (p.views || 0) / 50) / 20)));
+  }
+  function setHeatData() {
+    if (!mapReady || !map.getSource("heat")) return;
+    map.getSource("heat").setData({ type: "FeatureCollection", features: mapPosts.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lng, p.lat] }, properties: { w: heatWeight(p) } })) });
+  }
+  function setHeat(on) {
+    heatOn = on; $("mapHeat").classList.toggle("on", on); $("v-map").classList.toggle("heat-on", on); $("heatLegend").classList.toggle("hidden", !on);
+    if (!mapReady || !map.getLayer("heat")) return;
+    map.setLayoutProperty("heat", "visibility", on ? "visible" : "none"); if (on) setHeatData();
+    Obs.track("filter_changed", { filter: on ? "map_heat" : "map_pins" });
+  }
+  $("mapHeat").onclick = () => setHeat(!heatOn);
+  $("heatLegend").onclick = () => setHeat(false);
+
+  /* ---------- маршрут в 2ГИС: понятно, что откроется 2ГИС ---------- */
+  const R2_MODES = [["pedestrian", "🚶", "Пешком", 4.5], ["bus", "🚌", "На транспорте", 14], ["car", "🚗", "На машине", 24]];
+  function routeUrl(p, mode) {
+    const from = pos.real ? `${pos.lng.toFixed(6)}%2C${pos.lat.toFixed(6)}` : "";
+    return `https://2gis.kz/almaty/directions/tab/${mode}/points/${from}%7C${p.lng.toFixed(6)}%2C${p.lat.toFixed(6)}`;
+  }
+  function routeSheet(p) {
+    const c = CATS[p.category] || CATS.talk, d = D(p), km = d / 1000, approx = !p.exact;
+    const eta = (v) => { const m = Math.max(1, Math.round((km * 1.25) / v * 60)); return m < 60 ? m + " мин" : Math.floor(m / 60) + " ч " + (m % 60 ? (m % 60) + " мин" : ""); };
+    openSheet("Маршрут", `<div class="r2-head"><span class="r2-logo" aria-hidden="true">2ГИС</span><div><b>Откроется 2ГИС</b><small>приложение или сайт 2gis.kz — NEAR передаст только точку назначения${pos.real ? " и ваше текущее место" : ""}</small></div></div>
+      <div class="r2-dest"><span style="--c:${c.c}">${c.e}</span><div><b translate="no">${esc((p.text || c.n).split("\n")[0].slice(0, 60))}</b><small>${pos.real ? "≈ " + fmtDist(d) + " от вас" : "от центра " + (pos.src === "district" ? pos.name + " района" : "Алматы")}${approx ? " · место примерное, ~200 м" : ""}</small></div></div>
+      ${R2_MODES.map(([m, e, n, v]) => `<a class="r2-row" href="${routeUrl(p, m)}" target="_blank" rel="noopener" data-r2="${m}"><span class="r2-ic">${e}</span><b>${n}</b><i>${pos.real ? "~" + eta(v) : ""}</i><span class="r2-go">Открыть в 2ГИС ↗</span></a>`).join("")}
+      <p class="r2-note">${pos.real ? "Время примерное — точный маршрут построит 2ГИС" : "Включите геолокацию, чтобы 2ГИС построил маршрут от вас"}</p>`);
+    qa("[data-r2]", $("bsList")).forEach((a) => (a.onclick = () => { Obs.track("route_2gis", { mode: a.dataset.r2, cat: p.category }); setTimeout(closeSheet, 300); }));
+  }
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-route]"); if (!b) return; e.preventDefault(); const p = cache.get(b.dataset.route); if (p) routeSheet(p); });
 
   function setPostsData() {
     if (!mapReady || !map.getSource("posts")) return;
@@ -2840,20 +2887,20 @@ const CFG = window.NEAR_CONFIG || {};
     const A = loadedArea;
     if (mapMode === "radius") {
       if (!force && A && A.mode === "radius" && A.cat === mapCat && A.r === R && A.lat === pos.lat && Date.now() - A.at < 90000) return updateCount();
-    } else if (!force && A && A.mode === "screen" && A.cat === mapCat && Date.now() - A.at < 90000 && v.s >= A.b.s && v.n <= A.b.n && v.w >= A.b.w && v.e <= A.b.e) return updateCount();
+    } else if (!force && A && A.mode === "screen" && A.cat === mapCat && A.fm === feedMode && Date.now() - A.at < 90000 && v.s >= A.b.s && v.n <= A.b.n && v.w >= A.b.w && v.e <= A.b.e) return updateCount();
     const dy = (v.n - v.s) * 0.35, dx = (v.e - v.w) * 0.35, b = { s: v.s - dy, n: v.n + dy, w: v.w - dx, e: v.e + dx };
     // устаревший ответ (пользователь уже сдвинул карту) отбрасывается по номеру запроса
     const seq = ++reqSeq; $("mapCount").innerHTML = '<i class="mini-spin"></i> Загружаем...';
     if (mapCtrl) try { mapCtrl.abort(); } catch (e) {}
     mapCtrl = "AbortController" in window ? new AbortController() : null;
     try {
-      const ext = { period: MF.period, friends: MF.who === "friends" && !!user, signal: mapCtrl && mapCtrl.signal };
+      const ext = { period: MF.period, friends: (MF.who === "friends" || feedMode === "friends") && !!user, signal: mapCtrl && mapCtrl.signal };
       const args = mapMode === "radius" ? { lat: pos.lat, lng: pos.lng, radius: R, category: catFilter(mapCat), limit: 400, ...ext } : { bounds: b, category: catFilter(mapCat), limit: 400, ...ext };
       const list = remember(await api.listPosts(args));
       if (seq !== reqSeq) return;
-      loadedArea = { b, cat: mapCat, at: Date.now(), mode: mapMode, r: R, lat: pos.lat };
+      loadedArea = { b, cat: mapCat, at: Date.now(), mode: mapMode, r: R, lat: pos.lat, fm: feedMode };
       mapPosts = list.filter((p) => p.status !== "closed" && isAlive(p));
-      setPostsData(); updateCount();
+      setPostsData(); updateCount(); if (heatOn) setHeatData();
       if (!$("mapList").classList.contains("hidden")) renderMapList();
     } catch (e) { if (seq === reqSeq && e.name !== "AbortError" && !/abort/i.test(e.message)) $("mapCount").textContent = "Не удалось загрузить: " + e.message; }
   }
@@ -2963,8 +3010,8 @@ const CFG = window.NEAR_CONFIG || {};
         : `<button type="button" class="btn btn-main" data-act="join">Присоединиться</button>`;
     } else if (mine) main = `<button type="button" class="btn btn-main" data-act="open">Подробнее</button>`;
     else if (k === "lost" || k === "found" || k === "talk") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
-    const side = (k === "event" || k === "deal" || k === "meetup") ? `<button type="button" class="pc-ib" data-act="route" aria-label="Маршрут">${PC_IC.route}</button><button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>`
-      : `<button type="button" class="pc-ib" data-act="share" aria-label="Поделиться">${PC_IC.share}</button>`;
+    const side = `<button type="button" class="pc-2gis" data-act="route" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`
+      + ((k === "event" || k === "deal" || k === "meetup") ? `<button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>` : `<button type="button" class="pc-ib" data-act="share" aria-label="Поделиться">${PC_IC.share}</button>`);
     // автор: изменить, добавить фото, закрыть; остальные — подтвердить или сообщить об устранении происшествия
     const links = [];
     if (mine) {
@@ -2972,7 +3019,7 @@ const CFG = window.NEAR_CONFIG || {};
       if (!pcPhotos(p).length) links.push(`<button type="button" data-act="edit">${PC_IC.photo}Добавить фото</button>`);
       if (cfg.close && !(st.ended && !st.closed)) links.push(`<button type="button" data-act="close">${st.closed ? "Вернуть в актуальные" : cfg.close}</button>`);
     } else if (k === "incident" && !st.done && user) {
-      links.push(`<button type="button" data-act="confirm">Еще актуально</button><button type="button" data-act="fixed">Уже устранено</button>`);
+      links.push(`<button type="button" data-act="confirm">${p.confirmed ? "✓ Вы подтвердили" : "Подтверждаю"} · ${p.confirms || 0}</button><button type="button" data-act="fixed">Уже устранено</button>`);
     }
     return `<div class="pc-acts">${main}${side}</div>${links.length ? `<div class="pc-links">${links.join("")}</div>` : ""}`;
   }
@@ -3016,16 +3063,17 @@ const CFG = window.NEAR_CONFIG || {};
       if (a === "open") return openPost(p.id);
       if (a === "share") return sharePost(p);
       if (a === "comments") return openComments(p.id);
-      if (a === "route") return window.open(`https://2gis.kz/almaty/directions/points/%7C${p.lng}%2C${p.lat}`, "_blank", "noopener");  // маршрут в 2ГИС от текущего места
+      if (a === "route") return routeSheet(p);
       if (a === "save") { await doSave(p.id); return pcRefresh(p.id); }
       if (a === "edit") return openCreate({ edit: p });
       if (a === "close") { await toggleClosed(p); return pcRefresh(p.id); }
       if (a === "join") { await doJoin(p.id); return pcRefresh(p.id); }
       if (a === "manage") return meetingSheet(p.id);
       if (a === "chat") { if (p.event && p.event.chat_id) return openConv(p.event.chat_id); chTab = "meet"; hist = []; return go("v-chats", false); }
-      if (a === "confirm" || a === "fixed") {
+      if (a === "confirm") { await doConfirm(p.id); return pcRefresh(p.id); }
+      if (a === "fixed") {
         if (!requireAuth("Войдите, чтобы ответить")) return;
-        try { await api.addComment(p.id, a === "confirm" ? "✅ Подтверждаю: еще актуально" : "🟢 Сообщаю: уже устранено"); toast(a === "confirm" ? "Спасибо! Автор и соседи увидят подтверждение" : "Спасибо! Автор получит уведомление"); pcRefresh(p.id); }
+        try { await api.addComment(p.id, "🟢 Сообщаю: уже устранено"); toast("Спасибо! Автор получит уведомление"); pcRefresh(p.id); }
         catch (er) { toast(er.message); }
         return;
       }
