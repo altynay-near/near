@@ -151,17 +151,17 @@
   async function renderNotifs() {
     $("nfList").innerHTML = '<div class="spin"></div>';
     try {
-      // v15: заявки в друзья не показываем — друзей в NEAR нет
-      const list = (await api.notifications()).filter((n) => !String(n.type || "").startsWith("friend"));
+      // v15.2: старые заявки в друзья скрыты; подписки и взаимные подписки показываем
+      const list = (await api.notifications()).filter((n) => n.type !== "friend_request");
       const unread = list.filter((n) => !n.read).length;
       $("nfSub").textContent = unread ? unread + " новых" : "все прочитано";
-      const ic = { like: "♥", likes: "♥", comment: "💬", comments: "💬", join: "🎉", event_members: "🎉", friend_request: "👋", friend_accept: "🤝", post_hidden: "🛡", sos_closed: "✅", appeal: "⚖️", reply: "↩️" };
+      const ic = { like: "♥", likes: "♥", comment: "💬", comments: "💬", join: "🎉", event_members: "🎉", friend_request: "👋", friend_accept: "🤝", follow: "👤", post_hidden: "🛡", sos_closed: "✅", appeal: "⚖️", reply: "↩️" };
       // группировка: лайки и участники одной публикации — одной строкой ("Айгерим и еще 2")
       const GROUP = new Set(["like", "likes", "join", "event_members"]), groups = [];
       list.forEach((n) => { const g = GROUP.has(n.type) && n.post_id && groups.find((x) => x.type === n.type && x.post_id === n.post_id); if (g) { g.more.push(n); if (!n.read) g.read = false; } else groups.push({ ...n, more: [] }); });
       $("nfList").innerHTML = groups.length ? groups.map((n) => { const names = [...new Set([n.actor.name, ...n.more.map((x) => x.actor.name)])];
         const who = names.length > 1 ? `${esc(names[0])} и еще ${names.length - 1}` : esc(names[0]);
-        return `<button class="res${n.read ? "" : " unread"}" data-post="${n.post_id || ""}" data-actor="${(n.type || "").startsWith("friend") ? (n.actor && n.actor.id) || n.actor_id || "" : ""}"><span class="e">${ic[n.type] || "🔔"}</span><div><b translate="no">${who}</b><span>${esc(n.text || "")} · ${timeAgo(n.created_at)}</span></div></button>`; }).join("")
+        return `<button class="res${n.read ? "" : " unread"}" data-post="${n.post_id || ""}" data-actor="${/^(friend|follow)/.test(n.type || "") ? (n.actor && n.actor.id) || n.actor_id || "" : ""}"><span class="e">${ic[n.type] || "🔔"}</span><div><b translate="no">${who}</b><span>${esc(n.text || "")} · ${timeAgo(n.created_at)}</span></div></button>`; }).join("")
         : '<div class="empty"><b>Уведомлений пока нет</b>Здесь появятся лайки, комментарии и участники ваших событий</div>';
       if (unread) { await api.markNotificationsRead(); refreshBadge(); }
     } catch (e) { $("nfList").innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}</div>`; }
