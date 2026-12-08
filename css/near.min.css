@@ -1768,7 +1768,7 @@ body.in-post .app-top,body.in-post .tabbar{display:none}
 .xp b{font-size:11.5px;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* v15.5: тепловая карта и маршрут в 2ГИС */
 .map-fab #mapHeat.on{background:linear-gradient(135deg,#ff7a3d,#ff2e88);color:#fff;border-color:transparent}
-.heat-on .ml-pin,.heat-on .ml-cl{opacity:0;pointer-events:none}
+#v-map.heat-on .maplibregl-marker.ml-pin,#v-map.heat-on .maplibregl-marker.ml-cl{visibility:hidden!important;pointer-events:none!important}
 .heat-legend{position:absolute;left:12px;bottom:calc(150px + env(safe-area-inset-bottom));z-index:500;display:grid;grid-template-columns:auto 110px auto;grid-template-rows:auto auto;column-gap:8px;align-items:center;padding:8px 12px;border-radius:14px;background:rgba(14,14,24,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);color:#fff;font-size:11px;cursor:pointer}
 .heat-legend b{grid-column:1/4;font-size:12px;margin-bottom:4px}
 .heat-legend i{grid-column:1/3;height:6px;border-radius:3px;background:linear-gradient(90deg,rgba(110,60,255,.35),#a63cff,#ff2e88,#ff7a3d,#ffd23d)}
