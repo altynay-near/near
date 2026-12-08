@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "15.0";
+  const APP_VERSION = "15.2";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -3209,17 +3209,17 @@ const CFG = window.NEAR_CONFIG || {};
   async function renderNotifs() {
     $("nfList").innerHTML = '<div class="spin"></div>';
     try {
-      // v15: заявки в друзья не показываем — друзей в NEAR нет
-      const list = (await api.notifications()).filter((n) => !String(n.type || "").startsWith("friend"));
+      // v15.2: старые заявки в друзья скрыты; подписки и взаимные подписки показываем
+      const list = (await api.notifications()).filter((n) => n.type !== "friend_request");
       const unread = list.filter((n) => !n.read).length;
       $("nfSub").textContent = unread ? unread + " новых" : "все прочитано";
-      const ic = { like: "♥", likes: "♥", comment: "💬", comments: "💬", join: "🎉", event_members: "🎉", friend_request: "👋", friend_accept: "🤝", post_hidden: "🛡", sos_closed: "✅", appeal: "⚖️", reply: "↩️" };
+      const ic = { like: "♥", likes: "♥", comment: "💬", comments: "💬", join: "🎉", event_members: "🎉", friend_request: "👋", friend_accept: "🤝", follow: "👤", post_hidden: "🛡", sos_closed: "✅", appeal: "⚖️", reply: "↩️" };
       // группировка: лайки и участники одной публикации — одной строкой ("Айгерим и еще 2")
       const GROUP = new Set(["like", "likes", "join", "event_members"]), groups = [];
       list.forEach((n) => { const g = GROUP.has(n.type) && n.post_id && groups.find((x) => x.type === n.type && x.post_id === n.post_id); if (g) { g.more.push(n); if (!n.read) g.read = false; } else groups.push({ ...n, more: [] }); });
       $("nfList").innerHTML = groups.length ? groups.map((n) => { const names = [...new Set([n.actor.name, ...n.more.map((x) => x.actor.name)])];
         const who = names.length > 1 ? `${esc(names[0])} и еще ${names.length - 1}` : esc(names[0]);
-        return `<button class="res${n.read ? "" : " unread"}" data-post="${n.post_id || ""}" data-actor="${(n.type || "").startsWith("friend") ? (n.actor && n.actor.id) || n.actor_id || "" : ""}"><span class="e">${ic[n.type] || "🔔"}</span><div><b translate="no">${who}</b><span>${esc(n.text || "")} · ${timeAgo(n.created_at)}</span></div></button>`; }).join("")
+        return `<button class="res${n.read ? "" : " unread"}" data-post="${n.post_id || ""}" data-actor="${/^(friend|follow)/.test(n.type || "") ? (n.actor && n.actor.id) || n.actor_id || "" : ""}"><span class="e">${ic[n.type] || "🔔"}</span><div><b translate="no">${who}</b><span>${esc(n.text || "")} · ${timeAgo(n.created_at)}</span></div></button>`; }).join("")
         : '<div class="empty"><b>Уведомлений пока нет</b>Здесь появятся лайки, комментарии и участники ваших событий</div>';
       if (unread) { await api.markNotificationsRead(); refreshBadge(); }
     } catch (e) { $("nfList").innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}</div>`; }
@@ -3285,13 +3285,15 @@ const CFG = window.NEAR_CONFIG || {};
     }
     const cnt = (k) => (profCounts ? profCounts[k] : "…");
     b.innerHTML = `<div class="ph">
+        ${coverHtml(user, true)}
         <button class="ph-gear" id="pGear" aria-label="Настройки">⚙</button>
         <div class="ph-ava ph-ava-c">${user.avatar_url ? `<img src="${esc(user.avatar_url)}" alt="">` : esc(initial(user.nickname || user.name))}</div>
         <b class="ph-name" translate="no">@${esc(user.nickname || user.name)}${vBadge(user)}</b>
         ${user.verified ? '<div class="vlabel">✓ Почта подтверждена</div>' : '<div class="vlabel warn">Почта не подтверждена</div>'}
         <div class="ph-d">В NEAR с ${esc(dfmt(user.created_at || Date.now(), { month: "long", year: "numeric" }))}${user.district ? " · " + esc(user.district) : ""}</div>
         ${user.bio ? `<div class="ph-bio">${esc(user.bio)}</div>` : ""}
-        <div class="ph-stats3"><div><b id="pcLikes">${cnt("likes")}</b><span>Лайки</span></div><div><b id="pcPosts">${cnt("posts")}</b><span>Публикации</span></div><div><b id="pcEvents">${cnt("events")}</b><span>Встречи</span></div></div>
+        ${instaBtn(user)}
+        ${followStats(user.id, { posts: cnt("posts") }, "pc")}
         <div id="repBox">${repSkeleton()}</div>
         <div class="ph-menu">
           <button class="sec-row" id="pMeet"><span class="sec-i">📅</span><div><b>Мои встречи</b><small>участие и организация</small></div><span class="chev">›</span></button>
@@ -3311,7 +3313,10 @@ const CFG = window.NEAR_CONFIG || {};
     $("pShare").onclick = async () => { const url = location.origin + location.pathname + "#user=" + user.id; try { if (navigator.share) { await navigator.share({ title: "NEAR", text: user.name + " в NEAR", url }); return; } } catch (e) { if (e.name === "AbortError") return; } try { await navigator.clipboard.writeText(url); toast("🔗 Ссылка на профиль скопирована"); } catch (e) { toast(url); } };
     qa("#pSeg [data-t]").forEach((x) => (x.onclick = () => { profTab = x.dataset.t; qa("#pSeg button").forEach((y) => y.classList.toggle("on", y === x)); loadProfList(); }));
     $("pList").onclick = (e) => { const g = e.target.closest("[data-gpost]"); if (g) return openPost(g.dataset.gpost); postClick(e); };
-    api.stats().then((s) => { profCounts = s; ["posts", "likes", "events"].forEach((k) => { const el = $("pc" + k[0].toUpperCase() + k.slice(1)); if (el) el.textContent = s[k]; }); }).catch(() => {});
+    api.stats().then((s) => { profCounts = s; const el = $("pcPosts"); if (el) el.textContent = s.posts; }).catch(() => {});
+    if ($("pCoverBtn")) $("pCoverBtn").onclick = (e) => { e.stopPropagation(); editProfile(true); };
+    wireFollowStats(user.id, "pc");
+    api.followState(user.id).then((st) => fillFollowStats(st, "pc")).catch(() => {});
     loadProfList();
   }
   async function loadProfList() {
@@ -3331,9 +3336,10 @@ const CFG = window.NEAR_CONFIG || {};
       if (profCounts) { profCounts[tab === "saved" ? "saved" : "posts"] = list.length; const el = $(tab === "saved" ? "pcSaved" : "pcPosts"); if (el) el.textContent = list.length; }
     } catch (e) { box.innerHTML = `<div class="empty"><b>Не удалось загрузить</b>${esc(e.message)}<br><button class="btn btn-main mt12" id="plRetry">Повторить</button></div>`; $("plRetry").onclick = loadProfList; }
   }
-  function editProfile() {
-    let avatarFile = null;
-    openSheet("Редактировать профиль", `<div class="av-edit"><span class="ava" id="avPrev" style="background:#ff2e8822;color:#ff6aa8">${user.avatar_url ? `<img src="${esc(user.avatar_url)}" alt="">` : esc(initial(user.name))}</span><button class="btn btn-ghost" id="avBtn" type="button">📷 Сменить фото</button><input type="file" id="avFile" accept="image/*" hidden></div>
+  function editProfile(focusCover) {
+    let avatarFile = null, coverFile = null, removeCover = false;
+    openSheet("Редактировать профиль", `<div class="cv-edit" id="cvPrev" style="${user.cover_url ? `background-image:url('${esc(user.cover_url)}')` : ""}"><button class="btn btn-ghost" id="cvBtn" type="button">🖼 ${user.cover_url ? "Сменить обложку" : "Добавить обложку"}</button>${user.cover_url ? '<button class="btn btn-ghost" id="cvDel" type="button">Убрать</button>' : ""}<input type="file" id="cvFile" accept="image/*" hidden></div>
+      <div class="av-edit"><span class="ava" id="avPrev" style="background:#ff2e8822;color:#ff6aa8">${user.avatar_url ? `<img src="${esc(user.avatar_url)}" alt="">` : esc(initial(user.name))}</span><button class="btn btn-ghost" id="avBtn" type="button">📷 Сменить фото</button><input type="file" id="avFile" accept="image/*" hidden></div>
       <div class="fld"><label>Имя и фамилия</label><input id="peName" value="${esc(user.name)}" maxlength="60"></div>
       <div class="fld"><label>О себе</label><textarea id="peBio" maxlength="160" placeholder="Пара слов о себе: чем занимаетесь, что любите в районе" style="min-height:64px">${esc(user.bio || "")}</textarea><div class="hint" id="peBioN">${(user.bio || "").length}/160</div></div>
       <div class="fld"><label>Район</label><select id="peDist"><option value="">Не показывать</option>${DISTRICTS.map((d) => `<option ${user.district === d[0] ? "selected" : ""}>${d[0]}</option>`).join("")}</select></div>
@@ -3342,10 +3348,14 @@ const CFG = window.NEAR_CONFIG || {};
       <div class="sheet-btns"><button class="btn btn-ghost" id="peCancel">Отмена</button><button class="btn btn-main" id="peSave">Сохранить</button></div>`);
     $("peBio").oninput = () => ($("peBioN").textContent = $("peBio").value.length + "/160");
     $("avBtn").onclick = () => $("avFile").click();
+    $("cvBtn").onclick = () => $("cvFile").click();
+    $("cvFile").onchange = (e) => { const f = e.target.files[0]; if (!f) return; try { N.validateFile(f); coverFile = f; removeCover = false; $("cvPrev").style.backgroundImage = `url('${URL.createObjectURL(f)}')`; } catch (err) { toast(err.message); } };
+    if ($("cvDel")) $("cvDel").onclick = () => { coverFile = null; removeCover = true; $("cvPrev").style.backgroundImage = ""; $("cvDel").remove(); };
+    if (focusCover === true) setTimeout(() => $("cvFile").click(), 50);
     $("avFile").onchange = (e) => { const f = e.target.files[0]; if (!f) return; try { N.validateFile(f); avatarFile = f; $("avPrev").innerHTML = `<img src="${URL.createObjectURL(f)}" alt="">`; } catch (err) { toast(err.message); } };
     $("peCancel").onclick = closeSheet;
     $("peSave").onclick = async () => {
-      try { user = await busy($("peSave"), () => api.updateProfile({ name: $("peName").value, district: $("peDist").value || null, avatarFile, instagram: $("peInsta").value, bio: $("peBio").value })); closeSheet(); toast("✓ Профиль обновлен"); renderProfile(); if (cur() === "sv-settings") renderSettings(); }
+      try { user = await busy($("peSave"), () => api.updateProfile({ name: $("peName").value, district: $("peDist").value || null, avatarFile, coverFile, removeCover, instagram: $("peInsta").value, bio: $("peBio").value })); closeSheet(); toast("✓ Профиль обновлен"); renderProfile(); if (cur() === "sv-settings") renderSettings(); }
       catch (e) { $("peErr").textContent = e.message; $("peErr").classList.add("on"); }
     };
   }
@@ -3545,6 +3555,64 @@ const CFG = window.NEAR_CONFIG || {};
     } catch (e) { $("bsList").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 
+  /* ---------- обложка, Instagram, подписки ---------- */
+  function coverHtml(u, own) {
+    const bg = u.cover_url ? ` style="background-image:url('${esc(u.cover_url)}')"` : "";
+    return `<div class="pcover${u.cover_url ? " has" : ""}"${bg}>${own ? `<button class="pcover-btn" id="pCoverBtn" aria-label="Обложка">🖼 ${u.cover_url ? "Сменить" : "Добавить обложку"}</button>` : ""}</div>`;
+  }
+  function instaBtn(u) {
+    if (!u.instagram) return "";
+    const nick = String(u.instagram).replace(/^@/, "");
+    return `<a class="insta-btn" href="https://instagram.com/${encodeURIComponent(nick)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg><span translate="no">@${esc(nick)}</span></a>`;
+  }
+  const fmtN = (n) => (n == null ? "…" : n >= 10000 ? Math.round(n / 1000) + "K" : n >= 1000 ? (n / 1000).toFixed(1).replace(".0", "") + "K" : n);
+  // элементы создаются здесь: id="pcPosts" id="pcFollowers" id="pcFollowing" id="pcFriends" id="ucPosts" id="ucFollowers" id="ucFollowing" id="ucFriends"
+  function followStats(id, c, px) {
+    return `<div class="ph-stats4"><div><b id="${px}Posts">${fmtN(c.posts)}</b><span>Публикации</span></div><button data-fl="followers"><b id="${px}Followers">${fmtN(c.followers)}</b><span>Подписчики</span></button><button data-fl="following"><b id="${px}Following">${fmtN(c.following_count)}</b><span>Подписки</span></button><button data-fl="friends"><b id="${px}Friends">${fmtN(c.friends)}</b><span>Друзья</span></button></div>`;
+  }
+  function fillFollowStats(st, px) {
+    [["Followers", "followers"], ["Following", "following_count"], ["Friends", "friends"]].forEach(([k, f]) => { const el = $(px + k); if (el) el.textContent = fmtN(st[f]); });
+  }
+  function wireFollowStats(id, px) {
+    const box = $(px + "Followers") && $(px + "Followers").closest(".ph-stats4"); if (!box) return;
+    qa("[data-fl]", box).forEach((b) => (b.onclick = () => followListSheet(id, b.dataset.fl)));
+  }
+  async function followListSheet(id, kind) {
+    const T = { followers: "Подписчики", following: "Подписки", friends: "Друзья" };
+    openSheet(T[kind], '<div class="spin"></div>');
+    try {
+      const list = await api.followList(id, kind);
+      $("bsList").innerHTML = list.length ? `${kind === "friends" ? '<p class="muted fl-note">Друзья — те, кто подписан друг на друга</p>' : ""}${list.map((x) => `<button class="u-row" data-ou="${x.id}">${ava(x)}<div class="tx"><b translate="no">@${esc(x.nickname || x.name)}${vBadge(x)}</b><span>${esc(x.name || "")}${x.district ? " · " + esc(x.district) : ""}</span></div><span class="chev">›</span></button>`).join("")}`
+        : `<div class="empty"><b>${kind === "followers" ? "Подписчиков пока нет" : kind === "following" ? "Подписок пока нет" : "Друзей пока нет"}</b>${kind === "friends" ? "Друзьями становятся, когда подписаны друг на друга" : ""}</div>`;
+      qa("[data-ou]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); openUser(b.dataset.ou); }));
+    } catch (e) { $("bsList").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  function followLabel(u) {
+    return u.following && u.followed_by ? ["✓ Друзья", "fb-friends"] : u.following ? ["Вы подписаны", "fb-on"] : u.followed_by ? ["Подписаться в ответ", "fb-back"] : ["Подписаться", "fb-main"];
+  }
+  function followBtn(u) { const [t, c] = followLabel(u); return `<button class="btn fbtn ${c}" id="uFollow">${t}</button>`; }
+  function relLine(u) {
+    if (!user || u.blocked) return "";
+    if (u.following && u.followed_by) return `<div class="rel-line">🤝 Вы подписаны друг на друга${u.mutual ? ` · ${u.mutual} ${plural(u.mutual, "общий друг", "общих друга", "общих друзей")}` : ""}</div>`;
+    if (u.followed_by) return `<div class="rel-line">Подписан(а) на вас</div>`;
+    if (u.mutual) return `<div class="rel-line">${u.mutual} ${plural(u.mutual, "общий друг", "общих друга", "общих друзей")}</div>`;
+    return "";
+  }
+  async function toggleFollow(u, btn) {
+    if (!requireAuth("Войдите, чтобы подписаться")) return;
+    if (u.following) {
+      const friends = u.followed_by;
+      if (!(await confirmSheet(friends ? "Убрать из друзей?" : "Отписаться?", friends ? "Вы отпишетесь от @" + (u.nickname || u.name) + " и перестанете быть друзьями. Личные сообщения будут недоступны." : "Публикации @" + (u.nickname || u.name) + " пропадут из ленты \"Друзья\".", "Отписаться", true))) return;
+    }
+    try {
+      const st = await busy(btn, () => api.follow(u.id, !u.following));
+      Object.assign(u, st);
+      if (st.following && st.followed_by) toast("🤝 Теперь вы друзья"); else if (st.following) toast("✓ Вы подписались");
+      feedDirty = true;
+      if (openUserId === u.id) renderUser(u);
+    } catch (e) { toast(e.message); }
+  }
+
   /* =====================================================
      ПРОФИЛЬ ДРУГОГО ПОЛЬЗОВАТЕЛЯ
      ===================================================== */
@@ -3557,15 +3625,18 @@ const CFG = window.NEAR_CONFIG || {};
     catch (e) { $("uBody").innerHTML = `<div class="empty"><b>Не открылось</b>${esc(e.message)}</div>`; }
   }
   function renderUser(u) {
-    // v15: друзей в NEAR нет — только отзывы, жалоба и блокировка
+    // v15.2: подписки и друзья (друзья = взаимная подписка)
     $("uSub").textContent = "";
-    $("uBody").innerHTML = `<div class="up"><span class="ava-w big">${ava(u)}${isOnline(u) ? '<i class="on-dot"></i>' : ""}</span><b translate="no">@${esc(u.nickname || u.name)}${vBadge(u)}</b>${u.verified ? '<div class="vlabel">✓ Почта подтверждена</div>' : ""}${seenText(u) ? `<div class="seen${isOnline(u) ? " on" : ""}">${seenText(u)}</div>` : ""}${u.bio ? `<div class="ph-bio">${esc(u.bio)}</div>` : ""}<div class="d">${u.district ? "📍 " + esc(u.district) + " район · " : ""}в NEAR с ${dfmt(u.created_at || Date.now(), { day: "numeric", month: "long", year: "numeric" })}</div>
-      ${u.instagram ? `<a class="insta" href="https://instagram.com/${esc(u.instagram)}" target="_blank" rel="noopener">📷 @${esc(u.instagram)}</a>` : ""}</div>
-      <div class="up-stats"><div><b>${u.posts}</b><br><span>публикаций</span></div></div>
+    $("uBody").innerHTML = `<div class="up">${coverHtml(u, false)}<span class="ava-w big">${ava(u)}${isOnline(u) ? '<i class="on-dot"></i>' : ""}</span><b translate="no">@${esc(u.nickname || u.name)}${vBadge(u)}</b>${u.verified ? '<div class="vlabel">✓ Почта подтверждена</div>' : ""}${seenText(u) ? `<div class="seen${isOnline(u) ? " on" : ""}">${seenText(u)}</div>` : ""}${u.bio ? `<div class="ph-bio">${esc(u.bio)}</div>` : ""}<div class="d">${u.district ? "📍 " + esc(u.district) + " район · " : ""}в NEAR с ${dfmt(u.created_at || Date.now(), { day: "numeric", month: "long", year: "numeric" })}</div>
+      ${instaBtn(u)}</div>
+      ${followStats(u.id, { posts: u.posts, followers: u.followers, following_count: u.following_count, friends: u.friends }, "uc")}
+      ${relLine(u)}
+      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts">${followBtn(u)}<button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button><button class="iconbtn" id="uMore">⋯</button></div>`}
       <div id="uRep">${repSkeleton()}</div>
-      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts"><button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button><button class="iconbtn" id="uMore">⋯</button></div>`}
       ${user && user.is_mod && user.id !== u.id ? `<button class="more" id="uBan">🛡 Открыть в NEAR Shield</button>` : ""}
       <div class="lbl">Публикации</div><div id="uPosts"><div class="spin"></div></div>`;
+    wireFollowStats(u.id, "uc");
+    if ($("uFollow")) $("uFollow").onclick = () => toggleFollow(u, $("uFollow"));
     const reload = () => openUser(u.id);
     if ($("uBan")) $("uBan").onclick = async () => { await ShieldAdmin.open(); ShieldAdmin.card(u.id); };
     loadRep($("uRep"), u.id, false);

@@ -362,6 +362,14 @@
       ["sessions", "challenges", "bans", "appeals", "reviews", "chats", "chatMsgs", "reactions", "audit"].forEach((k) => { if (!db[k]) db[k] = []; });
       db.media = db.media.filter((m) => !String(m.url || "").startsWith("blob:"));
       ["friends", "blocks", "convs", "msgs", "reports"].forEach((k) => { if (!db[k]) db[k] = []; });
+      if (!db.follows) {
+        // v15.2: заявки в друзья → подписки; друзья = взаимная подписка
+        db.follows = [];
+        const add = (a, b) => { if (a !== b && !db.follows.some((f) => f.follower_id === a && f.followee_id === b)) db.follows.push({ follower_id: a, followee_id: b, created_at: nowISO() }); };
+        db.friends.forEach((f) => { add(f.requester_id, f.addressee_id); if (f.status === "accepted") add(f.addressee_id, f.requester_id); });
+        const demo = db.users.filter((x) => x.id.startsWith("u-")).map((x) => x.id);
+        demo.forEach((a, i) => demo.forEach((b, j) => { if ((i * 7 + j * 3) % 4 === 0 || (i + j) % 3 === 0) add(a, b); }));
+      }
     }
     function save() {
       try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -395,18 +403,28 @@
       return u;
     };
     const prof = (u) => u && { id: u.id, email: u.email, nickname: u.nickname || null, meetings_pilot: true, name: u.name, avatar_url: u.avatar_url, district: u.district, instagram: u.instagram || null, is_admin: !!u.is_admin, is_mod: !!(u.is_admin || u.is_moderator), banned: !!u.banned,
-      gender: u.gender || null, verified: !!u.verified, last_seen_at: u.last_seen_at || null, accepted_rules: !!u.accepted_rules_at, bio: u.bio || null, show_seen: u.show_seen !== false, provider: "email" };
+      gender: u.gender || null, verified: !!u.verified, last_seen_at: u.last_seen_at || null, accepted_rules: !!u.accepted_rules_at, bio: u.bio || null, cover_url: u.cover_url || null, show_seen: u.show_seen !== false, provider: "email" };
     const blockedByMe = () => { const u = me(); return new Set(u ? db.blocks.filter((b) => b.blocker_id === u.id).map((b) => b.blocked_id) : []); };
     const isBlocked = (a, b) => db.blocks.some((x) => (x.blocker_id === a && x.blocked_id === b) || (x.blocker_id === b && x.blocked_id === a));
-    const friendRow = (a, b) => db.friends.find((f) => (f.requester_id === a && f.addressee_id === b) || (f.requester_id === b && f.addressee_id === a));
+    const fol = (a, b) => db.follows.some((f) => f.follower_id === a && f.followee_id === b);
+    // совместимость: "accepted" = взаимная подписка
+    const friendRow = (a, b) => fol(a, b) && fol(b, a) ? { status: "accepted" } : fol(a, b) ? { status: "pending", requester_id: a, addressee_id: b } : fol(b, a) ? { status: "pending", requester_id: b, addressee_id: a } : null;
+    const followState = (id) => {
+      const u = me(), my = u && u.id;
+      const fr = (x) => db.follows.filter((f) => f.follower_id === x && fol(f.followee_id, x)).map((f) => f.followee_id);
+      const mine = my && my !== id ? new Set(fr(my)) : new Set();
+      return { following: !!my && fol(my, id), followed_by: !!my && fol(id, my), followers: db.follows.filter((f) => f.followee_id === id).length,
+        following_count: db.follows.filter((f) => f.follower_id === id).length, friends: fr(id).length, mutual: fr(id).filter((x) => mine.has(x)).length };
+    };
     const pubProfile = (x) => x && { id: x.id, nickname: x.nickname || null, name: x.name, avatar_url: x.avatar_url, district: x.district, instagram: x.instagram || null, created_at: x.created_at,
-      gender: x.gender || null, verified: !!x.verified, last_seen_at: x.show_seen === false ? null : x.last_seen_at || null, banned: !!x.banned, bio: x.bio || null };
+      gender: x.gender || null, verified: !!x.verified, last_seen_at: x.show_seen === false ? null : x.last_seen_at || null, banned: !!x.banned, bio: x.bio || null, cover_url: x.cover_url || null };
     function shapeMsg(m) { return { ...m }; }
     function demoWelcome(u) {
       // демо: заявка в друзья и прошедшая встреча, по которой можно оставить отзыв
       if (!db.friends.some((f) => f.addressee_id === u.id)) {
         db.friends.push({ requester_id: "u-erlan", addressee_id: u.id, status: "pending", created_at: nowISO() });
-        db.notifs.push({ id: uid(), user_id: u.id, actor_id: "u-erlan", type: "friend_request", text: "хочет добавить вас в друзья", read: false, created_at: nowISO() });
+        if (db.follows && !fol("u-erlan", u.id)) db.follows.push({ follower_id: "u-erlan", followee_id: u.id, created_at: nowISO() });
+        db.notifs.push({ id: uid(), user_id: u.id, actor_id: "u-erlan", type: "follow", text: "подписался(ась) на вас", read: false, created_at: nowISO() });
         if (!db.members.some((m) => m.post_id === "p-cs2" && m.user_id === u.id)) db.members.push({ post_id: "p-cs2", user_id: u.id, status: "going", host_mark: true, self_mark: true });
         db.notifs.push({ id: uid(), user_id: u.id, actor_id: "u-erlan", type: "review", post_id: "p-cs2", text: "Встреча завершена. Оцените участников", read: false, created_at: nowISO() });
       }
@@ -719,13 +737,14 @@
         if (db.convs) db.convs = db.convs.filter((c) => !myConv.has(c.id));
         if (db.msgs) db.msgs = db.msgs.filter((m) => !myConv.has(m.conversation_id));
         if (db.friends) db.friends = db.friends.filter((f) => f.requester_id !== id && f.addressee_id !== id);
+        if (db.follows) db.follows = db.follows.filter((f) => f.follower_id !== id && f.followee_id !== id);
         if (db.blocks) db.blocks = db.blocks.filter((b) => b.blocker_id !== id && b.blocked_id !== id);
         if (db.reports) db.reports = db.reports.filter((r) => r.reporter_id !== id);
         db.users = db.users.filter((x) => x.id !== id); db.session = null; save(); emit("auth", null);
       },
       async touchSeen() { const u = me(); if (u && u.show_seen !== false) { u.last_seen_at = nowISO(); save(); } },
       async signOutAll() { return this.signOut(); },
-      async updateProfile({ name, nickname, district, avatarFile, instagram, gender, acceptRules, bio, show_seen }) {
+      async updateProfile({ name, nickname, district, avatarFile, coverFile, removeCover, instagram, gender, acceptRules, bio, show_seen }) {
         const u = need();
         if (nickname !== undefined && String(nickname).trim().toLowerCase().replace(/^@/, "") !== u.nickname) { const r = await this.nicknameAvailable(nickname); if (!r.ok) throw new Error(r.reason); u.nickname = r.nickname; if (!u.name || u.name === "Пользователь") u.name = r.nickname; }
         if (gender !== undefined && !u.gender && ["m", "f"].includes(gender)) u.gender = gender;
@@ -736,6 +755,8 @@
         if (bio !== undefined) { if (String(bio).length > 160) throw new Error("Описание не длиннее 160 символов"); u.bio = mask(String(bio).trim()) || null; }
         if (show_seen !== undefined) { u.show_seen = !!show_seen; if (!show_seen) u.last_seen_at = null; }
         if (avatarFile) { validateFile(avatarFile); u.avatar_url = await blobToDataURL(await compressImage(avatarFile, 400, 0.8)); }
+        if (coverFile) { validateFile(coverFile); u.cover_url = await blobToDataURL(await compressImage(coverFile, 1000, 0.75)); }
+        if (removeCover) u.cover_url = null;
         save(); emit("auth", prof(u)); return prof(u);
       },
 
@@ -937,12 +958,10 @@
       /* ----- профили, друзья, блокировки ----- */
       async getProfile(id) {
         const x = db.users.find((u) => u.id === id); if (!x) throw new Error("Пользователь не найден");
-        const u = me(), f = u ? friendRow(u.id, id) : null;
-        let friendship = "none";
-        if (f) friendship = f.status === "accepted" ? "friends" : f.requester_id === (u && u.id) ? "requested" : "incoming";
-        return { ...pubProfile(x), friendship, blocked: !!u && db.blocks.some((b) => b.blocker_id === u.id && b.blocked_id === id),
-          posts: db.posts.filter((p) => p.user_id === id && p.status === "active").length,
-          friends: db.friends.filter((f2) => f2.status === "accepted" && (f2.requester_id === id || f2.addressee_id === id)).length };
+        const u = me(), st = followState(id);
+        const friendship = st.following && st.followed_by ? "friends" : st.following ? "requested" : st.followed_by ? "incoming" : "none";
+        return { ...pubProfile(x), ...st, friendship, blocked: !!u && db.blocks.some((b) => b.blocker_id === u.id && b.blocked_id === id),
+          posts: db.posts.filter((p) => p.user_id === id && p.status === "active").length };
       },
       async userPosts(id) { return db.posts.filter((p) => p.user_id === id && (p.status === "active" || p.status === "closed")).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 30).map(shape); },
       async searchUsers(q) {
@@ -950,38 +969,42 @@
         const bl = blockedByMe();
         return db.users.filter((x) => (!u || x.id !== u.id) && !bl.has(x.id) && x.name.toLowerCase().includes(q)).slice(0, 20).map(pubProfile);
       },
-      async friends() {
-        const u = need();
-        return db.friends.filter((f) => f.status === "accepted" && (f.requester_id === u.id || f.addressee_id === u.id))
-          .map((f) => pubProfile(db.users.find((x) => x.id === (f.requester_id === u.id ? f.addressee_id : f.requester_id)))).filter(Boolean);
-      },
+      async friends() { const u = need(); return this.followList(u.id, "friends"); },
       async friendRequests() {
-        const u = need();
-        const P = (id) => pubProfile(db.users.find((x) => x.id === id));
-        return {
-          incoming: db.friends.filter((f) => f.status === "pending" && f.addressee_id === u.id).map((f) => P(f.requester_id)).filter(Boolean),
-          outgoing: db.friends.filter((f) => f.status === "pending" && f.requester_id === u.id).map((f) => P(f.addressee_id)).filter(Boolean)
-        };
+        // подписчики, на которых вы еще не подписаны
+        const u = need(), P = (id) => pubProfile(db.users.find((x) => x.id === id));
+        return { incoming: db.follows.filter((f) => f.followee_id === u.id && !fol(u.id, f.follower_id)).map((f) => P(f.follower_id)).filter(Boolean),
+                 outgoing: db.follows.filter((f) => f.follower_id === u.id && !fol(f.followee_id, u.id)).map((f) => P(f.followee_id)).filter(Boolean) };
       },
-      async sendFriendRequest(id) {
-        const u = need(); if (id === u.id) throw new Error("Это вы 🙂");
-        if (isBlocked(u.id, id)) throw new Error("Пользователь недоступен");
-        if (friendRow(u.id, id)) throw new Error("Заявка уже есть");
-        db.friends.push({ requester_id: u.id, addressee_id: id, status: "pending", created_at: nowISO() });
-        notify(id, "friend_request", null, "хочет добавить вас в друзья");
-        if (id.startsWith("u-")) setTimeout(() => { const f = friendRow(u.id, id); if (f && f.status === "pending") { f.status = "accepted"; db.notifs.push({ id: uid(), user_id: u.id, actor_id: id, type: "friend_accept", text: "принял(а) вашу заявку в друзья", read: false, created_at: nowISO() }); save(); emit("notif", {}); } }, 3000);
-        save();
+      async followState(id) { return followState(id); },
+      async follow(id, on = true) {
+        const u = need(); if (id === u.id) throw new Error("Нельзя подписаться на себя");
+        if (on) {
+          if (isBlocked(u.id, id)) throw new Error("Пользователь недоступен");
+          if (!fol(u.id, id)) {
+            db.follows.push({ follower_id: u.id, followee_id: id, created_at: nowISO() });
+            if (fol(id, u.id)) notify(id, "friend_accept", null, "подписался(ась) в ответ — теперь вы друзья"); else notify(id, "follow", null, "подписался(ась) на вас");
+            // демо: аккаунты-боты подписываются в ответ
+            if (id.startsWith("u-") && !fol(id, u.id)) setTimeout(() => { if (fol(u.id, id) && !fol(id, u.id)) { db.follows.push({ follower_id: id, followee_id: u.id, created_at: nowISO() }); db.notifs.push({ id: uid(), user_id: u.id, actor_id: id, type: "friend_accept", text: "подписался(ась) в ответ — теперь вы друзья", read: false, created_at: nowISO() }); save(); emit("notif", {}); } }, 4000);
+          }
+        } else db.follows = db.follows.filter((f) => !(f.follower_id === u.id && f.followee_id === id));
+        save(); return followState(id);
       },
-      async acceptFriend(id) {
-        const u = need(), f = db.friends.find((x) => x.requester_id === id && x.addressee_id === u.id && x.status === "pending");
-        if (!f) throw new Error("Заявка не найдена");
-        f.status = "accepted"; f.accepted_at = nowISO(); notify(id, "friend_accept", null, "принял(а) вашу заявку в друзья"); save();
+      async followList(id, kind) {
+        const bl = blockedByMe();
+        const ids = kind === "followers" ? db.follows.filter((f) => f.followee_id === id).map((f) => f.follower_id)
+          : kind === "following" ? db.follows.filter((f) => f.follower_id === id).map((f) => f.followee_id)
+          : db.follows.filter((f) => f.follower_id === id && fol(f.followee_id, id)).map((f) => f.followee_id);
+        return ids.filter((x) => !bl.has(x)).map((x) => pubProfile(db.users.find((y) => y.id === x))).filter(Boolean);
       },
-      async removeFriend(id) { const u = need(); db.friends = db.friends.filter((f) => !((f.requester_id === u.id && f.addressee_id === id) || (f.requester_id === id && f.addressee_id === u.id))); save(); },
+      async sendFriendRequest(id) { await this.follow(id, true); },
+      async acceptFriend(id) { await this.follow(id, true); },
+      async removeFriend(id) { await this.follow(id, false); },
       async block(id) {
         const u = need(); if (id === u.id) return;
         if (!db.blocks.some((b) => b.blocker_id === u.id && b.blocked_id === id)) db.blocks.push({ blocker_id: u.id, blocked_id: id, created_at: nowISO() });
         db.friends = db.friends.filter((f) => !((f.requester_id === u.id && f.addressee_id === id) || (f.requester_id === id && f.addressee_id === u.id)));
+        db.follows = db.follows.filter((f) => !((f.follower_id === u.id && f.followee_id === id) || (f.follower_id === id && f.followee_id === u.id)));
         save();
       },
       async unblock(id) { const u = need(); db.blocks = db.blocks.filter((b) => !(b.blocker_id === u.id && b.blocked_id === id)); save(); },
@@ -1153,7 +1176,7 @@
       if (!blockedSet) { const { data } = await sb.from("blocks").select("blocked_id").eq("blocker_id", session.user.id); blockedSet = new Set((data || []).map((x) => x.blocked_id)); }
       return blockedSet;
     }
-    const PUB = "id,name,nickname,avatar_url,district,instagram,created_at,gender,verified,last_seen_at,banned,bio";
+    const PUB = "id,name,nickname,avatar_url,district,instagram,created_at,gender,verified,last_seen_at,banned,bio,cover_url";
     // v11: ИИ-проверку запускает сама база (триггер ai_fire) — клиент ничего не вызывает
     async function moderate() {}
     const authCbs = [];
@@ -1461,7 +1484,7 @@
         try { const r = await navigator.serviceWorker?.getRegistration(); const s2 = r && (await r.pushManager.getSubscription()); if (s2) await sb.rpc("push_unsubscribe", { p_endpoint: s2.endpoint }); } catch (e) {}
         this.unsubscribeAll(); await sb.auth.signOut({ scope: "global" }); session = null; profile = null;
       },
-      async updateProfile({ name, nickname, district, avatarFile, instagram, gender, acceptRules, bio, show_seen }) {
+      async updateProfile({ name, nickname, district, avatarFile, coverFile, removeCover, instagram, gender, acceptRules, bio, show_seen }) {
         const u = need(), patch = { updated_at: nowISO() };
         if (nickname !== undefined && String(nickname).trim()) patch.nickname = String(nickname).trim().replace(/^@/, "");
         if (gender !== undefined && ["m", "f"].includes(gender)) patch.gender = gender;
@@ -1472,6 +1495,8 @@
         if (bio !== undefined) { if (String(bio).length > 160) throw new Error("Описание не длиннее 160 символов"); patch.bio = String(bio).trim() || null; }
         if (show_seen !== undefined) patch.show_seen = !!show_seen;
         if (avatarFile) { validateFile(avatarFile); patch.avatar_url = await uploadBlob(`${u.id}/avatar-${Date.now()}.jpg`, await compressImage(avatarFile, 400, 0.8), "image/jpeg"); }
+        if (coverFile) { validateFile(coverFile); patch.cover_url = await uploadBlob(`${u.id}/cover-${Date.now()}.jpg`, await compressImage(coverFile, 1200, 0.78), "image/jpeg"); }
+        if (removeCover) patch.cover_url = null;
         const { error } = await sb.from("profiles").update(patch).eq("id", u.id); if (error) fail(error);
         return loadProfile();
       },
@@ -1716,20 +1741,16 @@
       async getProfile(id) {
         const { data: x, error } = await sb.from("profiles").select(PUB).eq("id", id).maybeSingle();
         if (error) fail(error); if (!x) throw new Error("Пользователь не найден");
-        let friendship = "none", blocked = false;
-        if (session) {
-          const me2 = session.user.id;
-          const { data: f } = await sb.from("friendships").select("*").or(`and(requester_id.eq.${me2},addressee_id.eq.${id}),and(requester_id.eq.${id},addressee_id.eq.${me2})`).maybeSingle();
-          if (f) friendship = f.status === "accepted" ? "friends" : f.requester_id === me2 ? "requested" : "incoming";
-          blocked = (await myBlocks()).has(id);
-        }
         const h = { count: "exact", head: true };
-        const [pc, fa, fb] = await Promise.all([
+        const [st, pc, bl] = await Promise.all([
+          sb.rpc("follow_state", { p_user: id }),
           sb.from("posts").select("id", h).eq("user_id", id).eq("status", "active"),
-          sb.from("friendships").select("requester_id", h).eq("requester_id", id).eq("status", "accepted"),
-          sb.from("friendships").select("requester_id", h).eq("addressee_id", id).eq("status", "accepted")
+          session ? myBlocks() : Promise.resolve(new Set())
         ]);
-        return { ...x, friendship, blocked, posts: pc.count || 0, friends: (fa.count || 0) + (fb.count || 0) };
+        if (st.error) fail(st.error);
+        const f = st.data || {};
+        const friendship = f.following && f.followed_by ? "friends" : f.following ? "requested" : f.followed_by ? "incoming" : "none";
+        return { ...x, ...f, friendship, blocked: bl.has(id), posts: pc.count || 0 };
       },
       async userPosts(id) {
         const { data, error } = await sb.from("posts").select(POST_SELECT).eq("user_id", id).in("status", ["active", "closed"]).order("created_at", { ascending: false }).limit(30);
@@ -1741,34 +1762,26 @@
         if (error) fail(error); const bl = await myBlocks();
         return (data || []).filter((x) => (!session || x.id !== session.user.id) && !bl.has(x.id));
       },
-      async friends() {
-        const u = need();
-        const { data, error } = await sb.from("friendships").select("requester_id,addressee_id,a:profiles!friendships_requester_id_fkey(" + PUB + "),b:profiles!friendships_addressee_id_fkey(" + PUB + ")")
-          .eq("status", "accepted").or(`requester_id.eq.${u.id},addressee_id.eq.${u.id}`);
-        if (error) fail(error);
-        return (data || []).map((f) => one(f.requester_id === u.id ? f.b : f.a)).filter(Boolean);
-      },
+      async friends() { const u = need(); return this.followList(u.id, "friends"); },
       async friendRequests() {
+        // подписчики, на которых вы еще не подписаны
         const u = need();
-        const { data, error } = await sb.from("friendships").select("requester_id,addressee_id,a:profiles!friendships_requester_id_fkey(" + PUB + "),b:profiles!friendships_addressee_id_fkey(" + PUB + ")")
-          .eq("status", "pending").or(`requester_id.eq.${u.id},addressee_id.eq.${u.id}`);
-        if (error) fail(error);
-        return { incoming: (data || []).filter((f) => f.addressee_id === u.id).map((f) => one(f.a)).filter(Boolean),
-                 outgoing: (data || []).filter((f) => f.requester_id === u.id).map((f) => one(f.b)).filter(Boolean) };
+        const [a, b] = await Promise.all([this.followList(u.id, "followers"), this.followList(u.id, "following")]);
+        const A = new Set(a.map((x) => x.id)), B = new Set(b.map((x) => x.id));
+        return { incoming: a.filter((x) => !B.has(x.id)), outgoing: b.filter((x) => !A.has(x.id)) };
       },
-      async sendFriendRequest(id) {
-        const u = need(); const { error } = await sb.from("friendships").insert({ requester_id: u.id, addressee_id: id });
-        if (error) { if (/duplicate|unique/i.test(error.message)) throw new Error("Заявка уже есть"); fail(error); }
+      async followState(id) { const { data, error } = await sb.rpc("follow_state", { p_user: id }); if (error) fail(error); return data; },
+      async follow(id, on = true) {
+        need(); const { data, error } = await sb.rpc("follow_set", { p_user: id, p_on: !!on }); if (error) fail(error); return data;
       },
-      async acceptFriend(id) {
-        const u = need(); const { error } = await sb.from("friendships").update({ status: "accepted", accepted_at: nowISO() }).eq("requester_id", id).eq("addressee_id", u.id);
-        if (error) fail(error);
+      async followList(id, kind) {
+        const { data, error } = await sb.rpc("follow_list", { p_user: id, p_kind: kind }); if (error) fail(error);
+        const bl = session ? await myBlocks() : new Set();
+        return (data || []).filter((x) => !bl.has(x.id));
       },
-      async removeFriend(id) {
-        const u = need();
-        const { error } = await sb.from("friendships").delete().or(`and(requester_id.eq.${u.id},addressee_id.eq.${id}),and(requester_id.eq.${id},addressee_id.eq.${u.id})`);
-        if (error) fail(error);
-      },
+      async sendFriendRequest(id) { await this.follow(id, true); },
+      async acceptFriend(id) { await this.follow(id, true); },
+      async removeFriend(id) { await this.follow(id, false); },
       async block(id) { const u = need(); const { error } = await sb.from("blocks").upsert({ blocker_id: u.id, blocked_id: id }); if (error) fail(error); blockedSet = null; },
       async unblock(id) { const u = need(); const { error } = await sb.from("blocks").delete().eq("blocker_id", u.id).eq("blocked_id", id); if (error) fail(error); blockedSet = null; },
       async blockedList() {
