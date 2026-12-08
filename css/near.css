@@ -240,6 +240,11 @@ body.in-conv .tabbar{display:none}
 .blur-wrap img,.blur-wrap video,.blur-wrap .bg{filter:blur(22px) brightness(.6)}
 .blur-wrap .shield{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:10px;font-size:12px;font-weight:600;color:#fff;z-index:2}
 .blur-wrap .shield button{font-size:11px;padding:5px 12px;border-radius:999px;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.4)}
+.blur-wrap .shield.sens{gap:4px;background:rgba(18,18,30,.55)}
+.blur-wrap .shield.sens .sh-ic{color:#d9d4e8;margin-bottom:6px}
+.blur-wrap .shield.sens b{font-size:15px;font-weight:700}
+.blur-wrap .shield.sens span{font-size:13px;font-weight:500;color:#cfc9de;margin-bottom:10px}
+.blur-wrap .shield.sens button{font-size:13px;font-weight:600;padding:8px 14px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.28)}
 .post-img.blur-wrap{border-radius:14px}
 .post-img.blur-wrap::before{content:"";position:absolute;inset:0;background:inherit;filter:blur(22px) brightness(.55)}
 .composer{display:flex;gap:8px;align-items:center;padding:8px 10px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--bg2);flex-shrink:0}
@@ -1629,3 +1634,5 @@ html[data-theme="light"] .pk-head,html[data-theme="light"] .pk-search,html[data-
 .pd-cin button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--accent)}
 #sv-post{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 body.in-post .app-top,body.in-post .tabbar{display:none}
+/* v15: карта только в темной теме */
+#mapTheme{display:none!important}
