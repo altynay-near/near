@@ -1636,3 +1636,22 @@ html[data-theme="light"] .pk-head,html[data-theme="light"] .pk-search,html[data-
 body.in-post .app-top,body.in-post .tabbar{display:none}
 /* v15: карта только в темной теме */
 #mapTheme{display:none!important}
+
+/* v15.1: шапка — поиск слева, место по центру, уведомления справа */
+.app-top .logo{display:none}
+.app-top .top-search{order:-1}
+/* режим ленты: весь город / рядом / друзья */
+#cats{display:block;padding:4px 14px 12px}
+.fmode{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px}
+.fmode button{flex:1;min-height:38px;border:0;border-radius:11px;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.fmode button.on{background:var(--grad);color:#fff;box-shadow:0 4px 14px rgba(236,57,142,.3)}
+.fmode-note{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border-radius:12px;background:rgba(236,57,142,.08);border:1px solid rgba(236,57,142,.3);font-size:13px;color:var(--muted)}
+.fmode-note b{color:var(--text)}
+.fmode-note span{flex:1;min-width:0}
+.fmode-note button{border:0;background:none;color:var(--accent,#EC398E);font:inherit;font-weight:700;min-height:32px;cursor:pointer}
+/* карточка: просмотры и кнопка категории */
+.acts4 .vw{color:var(--dim);cursor:default}
+.acts4 .vw b{font-weight:500}
+.cact{margin-left:auto;min-height:36px;padding:0 14px;border-radius:999px;border:1.5px solid var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--text);font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}
+.cact + .ab4.sv{margin-left:4px}
+.acts4{gap:12px}.acts4 .cact{padding:0 12px;min-height:34px}@media (max-width:370px){.acts4{gap:9px}.acts4 .vw{display:none}}
