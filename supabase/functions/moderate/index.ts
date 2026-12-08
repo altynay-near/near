@@ -174,7 +174,14 @@ async function publish(m: { id: string; object_key: string; cover_key?: string |
   return { status: "approved" };
 }
 
-async function aiImage(url: string): Promise<string[] | null> {
+// ---------- v15: уровни модерации фото ----------
+// ALLOW — ДТП без пострадавших, купальники, алкоголь на фото, ИИ-картинки
+// SENSITIVE — травмы, кровь, медицинские кадры: размытие с предупреждением "Показать изображение"
+// BLOCK — откровенный интим, инструкции и призывы к самоповреждению
+// CRITICAL — сексуализация несовершеннолетних: карантин, закрытая срочная очередь
+const MEDICAL = /(больниц|врач|операци|донор|кров|травм|медиц|аптек|скор(ая|ой|ую)|перелом|рентген|госпитал)/i;
+type ImgVerdict = { level: "allow" | "sensitive" | "block" | "critical"; hits: string[] };
+async function aiImageLevel(url: string): Promise<ImgVerdict | null> {
   const key = Deno.env.get("OPENAI_API_KEY");
   if (!key) return null;
   const r = await fetch("https://api.openai.com/v1/moderations", {
@@ -183,8 +190,26 @@ async function aiImage(url: string): Promise<string[] | null> {
   }).catch(() => null);
   if (!r || !r.ok) return null;
   const out = await r.json();
-  const cats = out.results?.[0]?.categories ?? {};
-  return BLOCK.filter((k) => cats[k]);
+  const res = out.results?.[0] ?? {};
+  const c: Record<string, boolean> = res.categories ?? {};
+  const sc: Record<string, number> = res.category_scores ?? {};
+  const hits = Object.keys(c).filter((k) => c[k]);
+  if (c["sexual/minors"] || (sc["sexual/minors"] ?? 0) >= 0.3) return { level: "critical", hits };
+  if ((c["sexual"] && (sc["sexual"] ?? 0) >= 0.85) || c["self-harm/instructions"] || c["self-harm/intent"]) return { level: "block", hits };
+  if (c["violence/graphic"] || (sc["violence/graphic"] ?? 0) >= 0.4 || c["self-harm"] || (sc["sexual"] ?? 0) >= 0.5) return { level: "sensitive", hits };
+  return { level: "allow", hits };
+}
+// совместимость: список нарушений только для BLOCK и CRITICAL
+async function aiImage(url: string): Promise<string[] | null> {
+  const v = await aiImageLevel(url);
+  if (!v) return null;
+  return v.level === "block" || v.level === "critical" ? (v.hits.length ? v.hits : [v.level]) : [];
+}
+// пометить фото как чувствительное: размытие для всех, кроме автора; без медицинского контекста — в очередь
+async function markSensitive(m: { id: string; post_id: string; user_id: string }, hits: string[]) {
+  await admin.from("post_media").update({ sensitive: true, sensitive_reason: hits.join(", ") || "sensitive" }).eq("id", m.id);
+  const { data: post } = await admin.from("posts").select("text").eq("id", m.post_id).maybeSingle();
+  if (!MEDICAL.test(post?.text ?? "")) await admin.rpc("queue_add", { p_type: "post", p_id: m.post_id, p_user: m.user_id, p_reason: "sensitive" });
 }
 
 async function mediaCheck(id: string) {
@@ -204,7 +229,9 @@ async function mediaCheck(id: string) {
     if (ue) { await jobDone(m.job_id, "retry", { error: "reupload" }); return { status: "error" }; }
   }
   const { data: sig } = await admin.storage.from(STAGING).createSignedUrl(m.object_key, 300);
-  const hits = sig?.signedUrl ? await aiImage(sig.signedUrl) : null;
+  const v = sig?.signedUrl ? await aiImageLevel(sig.signedUrl) : null;
+  const hits = v === null ? null : (v.level === "block" || v.level === "critical" ? (v.hits.length ? v.hits : [v.level]) : []);
+  if (v && v.level === "sensitive") await markSensitive(m, v.hits);
   if (hits === null) {
     // обязательная проверка недоступна — не публикуем, закрытая очередь модератора
     await jobDone(m.job_id, "pending_review", { reason: "ai_unavailable", size: buf.length });
@@ -246,9 +273,102 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   try {
     // ---- вызовы от базы ----
-    if (body.kind === "quarantine" || body.kind === "cleanup" || body.kind === "media_check" || body.kind === "media_publish") {
+    if (body.kind === "quarantine" || body.kind === "cleanup" || body.kind === "media_check" || body.kind === "media_publish" || body.kind === "media_publish_check" || body.kind === "text_check") {
       if (req.headers.get("x-near-secret") !== (await dbSecret())) return json({ error: "forbidden" }, 403);
       if (body.kind === "cleanup") return json({ ...(await cleanup()), ...(await cleanupOrphans()) });
+      // ---- ИИ-проверка текста после публикации (чаты, комментарии, посты) — решение 06.12.2026 ----
+      if (body.kind === "text_check") {
+        const c2 = (o: Record<string, boolean>, k: string) => !!o[k];
+        const T: Record<string, { owner: string; qtype: string }> = {
+          chat_messages: { owner: "sender_id", qtype: "chat_message" },
+          comments: { owner: "user_id", qtype: "comment" },
+          posts: { owner: "user_id", qtype: "post" },
+        };
+        const cfg = T[body.table];
+        if (!cfg || typeof body.id !== "string") return json({ error: "bad request" }, 400);
+        const { data: row } = await admin.from(body.table).select("*").eq("id", body.id).maybeSingle();
+        if (!row || !row.text) return json({ status: "skip" });
+        const owner = row[cfg.owner] as string;
+        const text = String(row.text);
+        const hits: string[] = [];
+        const key = Deno.env.get("OPENAI_API_KEY");
+        if (key) {
+          const r = await fetch("https://api.openai.com/v1/moderations", {
+            method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+            body: JSON.stringify({ model: "omni-moderation-latest", input: text }), signal: AbortSignal.timeout(15000),
+          }).catch(() => null);
+          if (r && r.ok) {
+            const res = (await r.json()).results?.[0] ?? {};
+            const cats = res.categories ?? {}, sc = res.category_scores ?? {};
+            for (const k of TEXT_BLOCK) if (cats[k]) hits.push(k);
+            // оскорбления и травля на русском/казахском часто получают средний балл — порог ниже стандартного
+            if (!hits.includes("harassment") && (sc["harassment"] ?? 0) >= 0.4) hits.push("harassment");
+            if (!hits.includes("hate") && (sc["hate"] ?? 0) >= 0.3) hits.push("hate");
+            // незаконное: продажа запрещенного, опасные советы
+            if ((sc["illicit"] ?? 0) >= 0.6 || c2(cats, "illicit/violent")) hits.push("illicit");
+          }
+        }
+        // скам и увод в мессенджеры: в очередь модератора (не скрываем автоматически, чтобы не мешать обычным ссылкам)
+        const scam = /(t\.me|wa\.me|telegram\.me|bit\.ly|tinyurl|whatsapp)/i.test(text)
+          || /(перевед|переведи|скинь|скиньте)[^.!?]{0,40}(карт|kaspi|каспи)/i.test(text)
+          || /(выигрыш|без вложени|пассивн\S* доход|быстр\S* заработ)/i.test(text);
+        if (!hits.length) {
+          if (scam) await admin.rpc("queue_add", { p_type: cfg.qtype, p_id: row.id, p_user: owner, p_reason: "scam" });
+          return json({ status: scam ? "queued" : "ok" });
+        }
+        const what = body.table === "posts" ? "Ваш пост не прошел" : body.table === "comments" ? "Ваш комментарий не прошел" : "Ваше сообщение в чате не прошло";
+        if (body.table === "posts") await admin.from("posts").update({ status: "hidden" }).eq("id", row.id);
+        else if (body.table === "comments") await admin.from("comments").update({ held: true }).eq("id", row.id);
+        else await admin.from("chat_messages").update({ mod_status: "hidden" }).eq("id", row.id);
+        await admin.from("notifications").insert({ user_id: owner, type: "post_hidden", post_id: body.table === "chat_messages" ? null : (row.post_id ?? row.id),
+          text: `${what} проверку: текст нарушает правила NEAR (оскорбления, угрозы, интим или незаконное), поэтому скрыт. Можно подать апелляцию.` });
+        const reason = hits.some((h) => h.startsWith("sexual/minors")) ? "minors" : hits.some((h) => h.includes("threat") || h.startsWith("violence")) ? "threat" : "insult";
+        await admin.rpc("queue_add", { p_type: cfg.qtype, p_id: row.id, p_user: owner, p_reason: reason });
+        console.log(JSON.stringify({ fn: "moderate", corr, kind: "text_check", table: body.table, hits }));
+        return json({ status: "hidden", hits });
+      }
+      // ---- публикация сразу, проверка после (решение 06.12.2026): фото проверяет ИИ уже после публикации ----
+      if (body.kind === "media_publish_check") {
+        const { data: m } = await admin.from("post_media").select("id,post_id,user_id,object_key,cover_key,job_id,state,type").eq("id", body.id).maybeSingle();
+        if (!m || m.state !== "pending_review" || !m.object_key) return json({ status: "skip" });
+        if (m.type === "image") {
+          // тип по сигнатуре, размер, удаление EXIF/GPS — до копирования в публичный бакет
+          const { data: blob } = await admin.storage.from(STAGING).download(m.object_key);
+          if (!blob) return json({ status: "missing" });
+          let buf = new Uint8Array(await blob.arrayBuffer());
+          const kind = sniff(buf);
+          if (buf.length > MAX_BYTES || !kind || !["image/jpeg", "image/png", "image/webp"].includes(kind)) {
+            await jobDone(m.job_id, "rejected", { error: "неподдерживаемый файл", by: "moderator" });
+            return json({ status: "rejected" });
+          }
+          const clean = stripImage(buf, kind);
+          if (clean.length !== buf.length) {
+            buf = clean;
+            await admin.storage.from(STAGING).upload(m.object_key, buf, { contentType: kind, upsert: true });
+          }
+        }
+        const pub = await publish(m, "moderator");
+        if (pub.status !== "approved" || m.type !== "image") return json(pub);
+        const url = admin.storage.from(PUBLIC).getPublicUrl(m.object_key).data.publicUrl;
+        const v = await aiImageLevel(url);
+        console.log(JSON.stringify({ fn: "moderate", corr, kind: "media_publish_check", level: v?.level ?? "unavailable", hits: v?.hits ?? [] }));
+        if (v && v.level === "sensitive") {
+          // SENSITIVE: фото остается, но размыто с предупреждением
+          await markSensitive(m, v.hits);
+          return json({ status: "approved", level: "sensitive" });
+        }
+        if (v && (v.level === "block" || v.level === "critical")) {
+          // BLOCK / CRITICAL: публикация скрывается (файлы уходят в карантин), автору уведомление
+          await admin.from("posts").update({ status: "hidden" }).eq("id", m.post_id);
+          await admin.from("notifications").insert({ user_id: m.user_id, type: "post_hidden", post_id: m.post_id,
+            text: "Ваш пост не прошел проверку: фото нарушает правила NEAR, поэтому публикация удалена из ленты. Можно подать апелляцию." });
+          await admin.rpc("queue_add", { p_type: "post", p_id: m.post_id, p_user: m.user_id,
+            p_reason: v.level === "critical" ? "minors" : v.hits.some((h) => h.startsWith("sexual")) ? "intimate" : "nsfw" });
+          return json({ status: "hidden", level: v.level, hits: v.hits });
+        }
+        const hits = v === null ? null : [];
+        return json({ status: "approved", ai: hits === null ? "unavailable" : "ok" });
+      }
       if (body.kind === "media_publish") {
         // решение модератора: файл из staging копируется в публичный бакет только сейчас
         const { data: m } = await admin.from("post_media").select("id,object_key,cover_key,job_id,state").eq("id", body.id).maybeSingle();
