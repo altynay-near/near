@@ -402,19 +402,21 @@
       ${instaBtn(u)}</div>
       ${followStats(u.id, { posts: u.posts, followers: u.followers, following_count: u.following_count, friends: u.friends }, "uc")}
       ${relLine(u)}
-      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts">${followBtn(u)}<button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button><button class="iconbtn" id="uMore">⋯</button></div>`}
+      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts">${followBtn(u)}${u.following && u.followed_by ? '<button class="btn btn-ghost" id="uWrite">💬 Написать</button>' : '<button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button>'}<button class="iconbtn" id="uMore">⋯</button></div>`}
       <div id="uRep">${repSkeleton()}</div>
       ${user && user.is_mod && user.id !== u.id ? `<button class="more" id="uBan">🛡 Открыть в NEAR Shield</button>` : ""}
       <div class="lbl">Публикации</div><div id="uPosts"><div class="spin"></div></div>`;
     wireFollowStats(u.id, "uc");
     if ($("uFollow")) $("uFollow").onclick = () => toggleFollow(u, $("uFollow"));
+    if ($("uWrite")) $("uWrite").onclick = () => startChat(u.id);
     const reload = () => openUser(u.id);
     if ($("uBan")) $("uBan").onclick = async () => { await ShieldAdmin.open(); ShieldAdmin.card(u.id); };
     loadRep($("uRep"), u.id, false);
     if ($("uUnblock")) $("uUnblock").onclick = async () => { try { await api.unblock(u.id); toast("Разблокирован(а)"); wide = null; feedDirty = true; reload(); } catch (e) { toast(e.message); } };
     if ($("uMsg")) $("uMsg").onclick = () => openReviews(u.id, "@" + (u.nickname || u.name));
     if ($("uMore")) $("uMore").onclick = () => {
-      openSheet(u.name, `<button class="opt-row" id="umRep">⚑ Пожаловаться на пользователя<span>›</span></button><button class="opt-row" id="umBlock" style="color:#ff8a95">🚫 Заблокировать<span></span></button>`);
+      openSheet(u.name, `${u.following && u.followed_by ? '<button class="opt-row" id="umRev">⭐ Отзывы<span>›</span></button>' : ""}<button class="opt-row" id="umRep">⚑ Пожаловаться на пользователя<span>›</span></button><button class="opt-row" id="umBlock" style="color:#ff8a95">🚫 Заблокировать<span></span></button>`);
+      if ($("umRev")) $("umRev").onclick = () => { closeSheet(); openReviews(u.id, "@" + (u.nickname || u.name)); };
       $("umRep").onclick = () => reportSheet({ type: "user", id: u.id, user_id: u.id, label: "пользователя" });
       $("umBlock").onclick = () => blockUser(u.id, u.name, reload);
     };

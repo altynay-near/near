@@ -39,7 +39,7 @@
     setTimeout(() => {
       if (it.t === "like") doLike(it.a); else if (it.t === "save") doSave(it.a); else if (it.t === "join") doJoin(it.a);
       else if (it.t === "create") openCreate({ type: it.a || undefined }); else if (it.t === "comments") openPost(it.a, true);
-      else if (it.t === "chat") startChat(it.a); else if (it.t === "sos") go("sv-sos"); else if (it.t === "notif") go("sv-notif");
+      else if (it.t === "chat") { if (it.a) openConv(it.a); else startChat(); } else if (it.t === "sos") go("sv-sos"); else if (it.t === "notif") go("sv-notif");
     }, 400);
   }
   function formErr(form, msg) { const e = form.querySelector("[data-err]"); e.textContent = msg; e.classList.add("on"); }

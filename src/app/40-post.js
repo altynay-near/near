@@ -111,7 +111,17 @@
   }
 
   function postLink(p) { return location.origin + location.pathname + "#post=" + p.id; }
-  async function sharePost(p) {
+  async function sharePost(p, direct) {
+    if (!direct && user) {
+      openSheet("Поделиться", `<button class="opt-row" id="shFriend">💬 Отправить другу<span>›</span></button><button class="opt-row" id="shLink">🔗 Поделиться ссылкой<span>›</span></button>`);
+      $("shLink").onclick = () => { closeSheet(); sharePost(p, true); };
+      $("shFriend").onclick = async () => {
+        const f = await pickFriend("Отправить другу"); if (!f) return;
+        try { const cid = await api.dmOpen(f.id); await api.chatSendMedia(cid, { kind: "post", post: p.id, key: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) }); toast("✓ Отправлено @" + (f.nickname || f.name)); refreshChatBadge(); }
+        catch (e) { toast(e.message); }
+      };
+      return;
+    }
     const data = { title: "NEAR", text: p.text.slice(0, 120), url: postLink(p) };
     try { if (navigator.share) { await navigator.share(data); return; } } catch (e) { if (e.name === "AbortError") return; }
     try { await navigator.clipboard.writeText(data.url); toast("🔗 Ссылка скопирована"); } catch (e) { toast(data.url); }
