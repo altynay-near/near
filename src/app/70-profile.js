@@ -111,7 +111,6 @@
     let avatarFile = null, coverFile = null, removeCover = false;
     openSheet("Редактировать профиль", `<div class="cv-edit" id="cvPrev" style="${user.cover_url ? `background-image:url('${esc(user.cover_url)}')` : ""}"><button class="btn btn-ghost" id="cvBtn" type="button">🖼 ${user.cover_url ? "Сменить обложку" : "Добавить обложку"}</button>${user.cover_url ? '<button class="btn btn-ghost" id="cvDel" type="button">Убрать</button>' : ""}<input type="file" id="cvFile" accept="image/*" hidden></div>
       <div class="av-edit"><span class="ava" id="avPrev" style="background:#ff2e8822;color:#ff6aa8">${user.avatar_url ? `<img src="${esc(user.avatar_url)}" alt="">` : esc(initial(user.name))}</span><button class="btn btn-ghost" id="avBtn" type="button">📷 Сменить фото</button><input type="file" id="avFile" accept="image/*" hidden></div>
-      <div class="fld"><label>Имя и фамилия</label><input id="peName" value="${esc(user.name)}" maxlength="60"></div>
       <div class="fld"><label>О себе</label><textarea id="peBio" maxlength="160" placeholder="Пара слов о себе: чем занимаетесь, что любите в районе" style="min-height:64px">${esc(user.bio || "")}</textarea><div class="hint" id="peBioN">${(user.bio || "").length}/160</div></div>
       <div class="fld"><label>Район</label><select id="peDist"><option value="">Не показывать</option>${DISTRICTS.map((d) => `<option ${user.district === d[0] ? "selected" : ""}>${d[0]}</option>`).join("")}</select></div>
       <div class="fld"><label>Instagram</label><input id="peInsta" value="${esc(user.instagram || "")}" placeholder="ваш_ник (без @)" autocapitalize="off" autocomplete="off"></div>
@@ -126,7 +125,7 @@
     $("avFile").onchange = (e) => { const f = e.target.files[0]; if (!f) return; try { N.validateFile(f); avatarFile = f; $("avPrev").innerHTML = `<img src="${URL.createObjectURL(f)}" alt="">`; } catch (err) { toast(err.message); } };
     $("peCancel").onclick = closeSheet;
     $("peSave").onclick = async () => {
-      try { user = await busy($("peSave"), () => api.updateProfile({ name: $("peName").value, district: $("peDist").value || null, avatarFile, coverFile, removeCover, instagram: $("peInsta").value, bio: $("peBio").value })); closeSheet(); toast("✓ Профиль обновлен"); renderProfile(); if (cur() === "sv-settings") renderSettings(); }
+      try { user = await busy($("peSave"), () => api.updateProfile({ district: $("peDist").value || null, avatarFile, coverFile, removeCover, instagram: $("peInsta").value, bio: $("peBio").value })); closeSheet(); toast("✓ Профиль обновлен"); renderProfile(); if (cur() === "sv-settings") renderSettings(); }
       catch (e) { $("peErr").textContent = e.message; $("peErr").classList.add("on"); }
     };
   }
@@ -134,9 +133,11 @@
   // тема и язык — доступны и гостю
   const appearanceGrp = () => `<div class="sgrp"><div class="sg-t">Внешний вид</div>
         <div class="srow"><span class="si">🌓</span><span class="st2"><b>Тема</b></span><span class="rad-ch" id="sTheme">${[["system", "Системная"], ["light", "Светлая"], ["dark", "Темная"]].map(([k, n]) => `<button data-theme="${k}" class="${themeChoice() === k ? "on" : ""}">${n}</button>`).join("")}</span></div>
-        <div class="srow"><span class="si">🌐</span><span class="st2"><b>Язык</b><small>${I18N.lang === "kz" ? "казахский перевод — бета, проверяется" : ""}</small></span><span class="rad-ch" id="sLang"><button data-lang="ru" class="${I18N.lang === "ru" ? "on" : ""}">Русский</button><button data-lang="kz" class="${I18N.lang === "kz" ? "on" : ""}">Қазақша</button></span></div></div>`;
+        <div class="srow"><span class="si">🌐</span><span class="st2"><b>Язык</b><small>${I18N.lang === "kz" ? "казахский перевод — бета, проверяется" : ""}</small></span><span class="rad-ch" id="sLang"><button data-lang="ru" class="${I18N.lang === "ru" ? "on" : ""}">Русский</button><button data-lang="kz" class="${I18N.lang === "kz" ? "on" : ""}">Қазақша</button></span></div>
+        ${user ? `<button class="srow" id="sLike"><span class="si">${IC.heartOn}</span><span class="st2"><b>Иконка лайка</b><small>сердце, апорт, огонь, горы, звезда, NEAR</small></span><span class="sr">›</span></button>` : ""}</div>`;
   function bindAppearance() {
     qa("#sTheme [data-theme]").forEach((b) => (b.onclick = () => { try { localStorage.setItem(THEME_KEY, b.dataset.theme); } catch (e) {} themeAnim(); applyTheme(); qa("#sTheme button").forEach((x) => x.classList.toggle("on", x === b)); syncMapTheme(); }));
+    if ($("sLike")) $("sLike").onclick = () => likePicker();
     qa("#sLang [data-lang]").forEach((b) => (b.onclick = () => { if (b.dataset.lang !== I18N.lang) I18N.setLang(b.dataset.lang); }));
   }
   function renderSettings() {

@@ -123,22 +123,44 @@
   /* =====================================================
      SEARCH
      ===================================================== */
-  let qT = null;
-  qa("[data-search]").forEach((b) => (b.onclick = async () => { $("q").value = ""; go("sv-search"); setTimeout(() => $("q").focus(), 150); runSearch(); }));
+  // v15.4: поиск как в Instagram — сетка публикаций всего города; по запросу — люди и публикации
+  let qT = null, cityList = null, cityAt = 0;
+  async function loadCity() {
+    if (cityList && Date.now() - cityAt < 60000) return cityList;
+    cityList = remember(await api.listPosts({ lat: CITY.lat, lng: CITY.lng, radius: 25000, limit: 500 })); cityAt = Date.now(); return cityList;
+  }
+  function openSearch() { $("q").value = ""; go("sv-search"); runSearch(); }
+  qa("[data-search]").forEach((b) => (b.onclick = () => { openSearch(); setTimeout(() => $("q").focus(), 150); }));
+  function tile(p, big) {
+    const c = CATS[p.category] || CATS.talk, m = p.media[0], src = m && !(m.sensitive || m.mod_status !== "ok") ? m.thumb || m.poster || (m.type === "image" ? m.url : "") : "";
+    return `<button class="xg${big ? " big" : ""}" data-post="${p.id}" style="${src ? `background-image:url('${esc(src)}')` : `--c:${c.c}`}">${src ? "" : `<span class="xg-t" translate="no">${esc(p.text.slice(0, 90))}</span>`}
+      ${m && m.type === "video" ? '<i class="xg-ic">▶</i>' : p.media.length > 1 ? '<i class="xg-ic">❐</i>' : ""}<em class="xg-cat" style="--c:${c.c}">${c.e}</em></button>`;
+  }
+  const grid = (list) => `<div class="xgrid">${list.map((p, i) => tile(p, i % 10 === 2 || i % 10 === 5)).join("")}</div>`;
   async function runSearch() {
-    const q = $("q").value.trim().toLowerCase();
-    $("qRes").innerHTML = '<div class="spin"></div>';
+    const q = $("q").value.trim().toLowerCase().replace(/^@/, ""), seq = (runSearch.seq = (runSearch.seq || 0) + 1);
+    $("qTags").classList.toggle("hidden", !!q);
+    if (!$("qRes").querySelector(".xgrid")) $("qRes").innerHTML = '<div class="spin"></div>';
     try {
-      const list = await loadWide();
+      const list = await loadCity();
+      if (seq !== runSearch.seq) return;
+      if (!q) {
+        const r = list.filter((p) => p.status !== "closed").sort((a, b) => (b.media.length ? 1 : 0) - (a.media.length ? 1 : 0) || b.created_at.localeCompare(a.created_at)).slice(0, 90);
+        $("qRes").innerHTML = r.length ? grid(r) : '<div class="empty"><b>Пока пусто</b>Публикации города появятся здесь</div>';
+        return;
+      }
       const words = q.split(/\s+/).filter(Boolean);
-      const r = !q ? [...list].sort((a, b) => D(a) - D(b)).slice(0, 10)
-        : list.filter((p) => { const hay = (p.text + " " + CATS[p.category].n + " " + p.author.name).toLowerCase(); return words.every((w) => hay.includes(w)); });
-      $("qRes").innerHTML = (q ? "" : '<div class="lbl">Ближайшие публикации</div>') + (r.length ? r.map(rowPost).join("") : '<div class="empty"><b>Ничего не нашли</b>Попробуйте другое слово или увеличьте радиус</div>');
+      const r = list.filter((p) => { const hay = (p.text + " " + CATS[p.category].n + " " + (p.author.nickname || "") + " " + p.author.name).toLowerCase(); return words.every((w) => hay.includes(w)); });
+      const people = q.length >= 2 ? await api.searchUsers(q).catch(() => []) : [];
+      if (seq !== runSearch.seq) return;
+      $("qRes").innerHTML = (people.length ? `<div class="lbl">Люди</div><div class="xpeople">${people.slice(0, 12).map((u) => `<button class="xp" data-user="${u.id}">${ava(u)}<b translate="no">@${esc(u.nickname || u.name)}</b></button>`).join("")}</div>` : "")
+        + (r.length ? `<div class="lbl">Публикации · ${r.length}</div>` + grid(r) : `<div class="empty"><b>Ничего не нашли</b>Попробуйте другое слово${people.length ? "" : " или никнейм"}</div>`);
     } catch (e) { $("qRes").innerHTML = `<div class="empty"><b>Ошибка поиска</b>${esc(e.message)}</div>`; }
   }
   $("q").oninput = () => { clearTimeout(qT); qT = setTimeout(runSearch, 250); };
   $("qTags").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("q").value = b.textContent; runSearch(); } };
-  $("qRes").onclick = (e) => { const b = e.target.closest("[data-post]"); if (b) openPost(b.dataset.post); };
+  $("qRes").onclick = (e) => { const u = e.target.closest("[data-user]"); if (u) return openUser(u.dataset.user); const b = e.target.closest("[data-post]"); if (b) openPost(b.dataset.post); };
+
 
   /* =====================================================
      NOTIFICATIONS

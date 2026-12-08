@@ -85,6 +85,66 @@
   function loadHidden() { try { hiddenPosts = new Set(JSON.parse(localStorage.getItem(hiddenKey()) || "[]")); } catch (e) { hiddenPosts = new Set(); } }
   function saveHidden() { try { localStorage.setItem(hiddenKey(), JSON.stringify([...hiddenPosts])); } catch (e) {} }
 
+  /* ---------- своя иконка лайка (как в Threads): форма и цвет выбирает пользователь ---------- */
+  const LIKE_SHAPES = {
+    heart: ["Сердце", '<path d="M12 20.5s-7.5-4.6-9.3-9.1C1.5 8.3 3.4 4.8 6.8 4.5c2-.2 3.6.9 5.2 2.8 1.6-1.9 3.2-3 5.2-2.8 3.4.3 5.3 3.8 4.1 6.9-1.8 4.5-9.3 9.1-9.3 9.1z"/>'],
+    apple: ["Апорт", '<path d="M12 7.6c-1.3-1.7-3.6-2.2-5.5-1.2C3.7 7.8 3.1 11.4 4.3 14.8c1.2 3.4 3.6 6.4 6 5.9.6-.1 1.1-.4 1.7-.4s1.1.3 1.7.4c2.4.5 4.8-2.5 6-5.9 1.2-3.4.6-7-2.2-8.4-1.9-1-4.2-.5-5.5 1.2z"/><path d="M12 7.4c.1-2 1.1-3.6 3.2-4.4" fill="none" stroke-width="1.8" stroke-linecap="round"/>'],
+    fire: ["Огонь", '<path d="M12 22c4 0 7-2.7 7-6.6 0-3.1-1.9-5.2-3.4-7-.4 1.6-1.3 2.7-2.4 3.2.3-3.5-1.3-6.6-4.2-8.6.2 2.9-1.5 5-3 6.7C4.6 11.4 5 13.3 5 15.4 5 19.3 8 22 12 22z"/>'],
+    mountain: ["Горы", '<path d="M1.5 20.5 9 7.5l4 6.5 2.8-4 6.7 10.5z"/><path d="m9 7.5 1.9 3.3-1.2-.6-1 1.2-.9-.9z" fill="#fff" stroke="none"/>'],
+    star: ["Звезда", '<path d="m12 2.8 2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z"/>'],
+    near: ["NEAR", '<path d="M12 22s7.5-6.4 7.5-12.3a7.5 7.5 0 1 0-15 0C4.5 15.6 12 22 12 22z"/><circle cx="12" cy="9.8" r="2.7" fill="#fff" stroke="none"/>']
+  };
+  const LIKE_COLORS = ["#ff3b6b", "#ff7a1a", "#ffc21a", "#2ecc71", "#3da5ff", "#a63cff"];
+  function likeStyle() { const m = /^(\w+):(#[0-9a-f]{6})$/.exec((user && user.like_style) || ""); return m && LIKE_SHAPES[m[1]] ? { shape: m[1], color: m[2] } : { shape: "heart", color: "#ff3b6b" }; }
+  const likeSvg = (shape, color, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${color}" stroke="${color}" stroke-width="1.6" stroke-linejoin="round">${LIKE_SHAPES[shape][1]}</svg>`;
+  Object.defineProperty(IC, "heartOn", { get: () => { const st = likeStyle(); return likeSvg(st.shape, st.color); } });
+  function likePicker() {
+    if (!requireAuth("Войдите, чтобы выбрать иконку лайка")) return;
+    let st = likeStyle();
+    const draw = () => {
+      $("lpPrev").innerHTML = likeSvg(st.shape, st.color, 64);
+      qa("[data-lshape]", $("bsList")).forEach((b) => { b.classList.toggle("on", b.dataset.lshape === st.shape); b.querySelector("i").innerHTML = likeSvg(b.dataset.lshape, st.color, 30); });
+      qa("[data-lcolor]", $("bsList")).forEach((b) => b.classList.toggle("on", b.dataset.lcolor === st.color));
+    };
+    openSheet("Иконка лайка", `<div class="lp-prev" id="lpPrev"></div><p class="muted lp-note">Так ваш лайк будет выглядеть для вас — как в Threads</p>
+      <div class="lp-shapes">${Object.entries(LIKE_SHAPES).map(([k, v]) => `<button data-lshape="${k}"><i></i><span>${v[0]}</span></button>`).join("")}</div>
+      <div class="lp-colors">${LIKE_COLORS.map((c) => `<button data-lcolor="${c}" style="--c:${c}" aria-label="Цвет ${c}"></button>`).join("")}</div>
+      <div class="sheet-btns"><button class="btn btn-ghost" id="lpX">Отмена</button><button class="btn btn-main" id="lpOk">Сохранить</button></div>`);
+    qa("[data-lshape]", $("bsList")).forEach((b) => (b.onclick = () => { st.shape = b.dataset.lshape; draw(); }));
+    qa("[data-lcolor]", $("bsList")).forEach((b) => (b.onclick = () => { st.color = b.dataset.lcolor; draw(); }));
+    $("lpX").onclick = closeSheet;
+    $("lpOk").onclick = async () => {
+      try { user = await busy($("lpOk"), () => api.updateProfile({ likeStyle: st.shape + ":" + st.color })); closeSheet(); toast("✓ Иконка лайка сохранена"); cache.forEach((p) => p.liked && patchCard(p)); qa(".heart-burst").forEach((h) => (h.innerHTML = IC.heartOn)); }
+      catch (e) { toast(e.message); }
+    };
+    draw();
+  }
+  // долгое нажатие на лайк — выбор иконки
+  (() => {
+    let t = null;
+    document.addEventListener("pointerdown", (e) => { const b = e.target.closest("[data-like]"); if (!b) return; clearTimeout(t); t = setTimeout(() => { t = "fired"; if (navigator.vibrate) navigator.vibrate(15); likePicker(); }, 550); });
+    ["pointerup", "pointercancel", "pointermove"].forEach((ev) => document.addEventListener(ev, (e) => { if (ev === "pointermove" && Math.abs(e.movementX) + Math.abs(e.movementY) < 4) return; if (t !== "fired") clearTimeout(t); }));
+    document.addEventListener("click", (e) => { if (t === "fired" && e.target.closest("[data-like]")) { e.stopPropagation(); e.preventDefault(); t = null; } }, true);
+    document.addEventListener("contextmenu", (e) => { if (e.target.closest("[data-like]")) e.preventDefault(); });
+  })();
+
+  /* ---------- время и расстояние на фото, статус подтверждения ---------- */
+  const IMPORTANT = (p) => p.is_sos || p.category === "incident" || p.category === "lost";
+  function confirmPill(p) {
+    if (!IMPORTANT(p) || p.status === "closed") return "";
+    const n = p.confirms || 0, mine = user && p.user_id === user.id;
+    const label = n >= 3 ? `✓ Подтверждено · ${n}` : n ? `✓ Подтвердили ${n}` : "Не подтверждено";
+    if (mine) return `<span class="gm-conf${n >= 3 ? " ok" : ""}">${label}</span>`;
+    return `<button type="button" class="gm-conf${p.confirmed ? " on" : ""}${n >= 3 ? " ok" : ""}" data-confirm="${p.id}" aria-pressed="${!!p.confirmed}">${p.confirmed ? "✓ Вы подтвердили · " + n : n ? label + " · Подтвердить" : "Подтвердить первым"}</button>`;
+  }
+  function metaOverlay(p) {
+    return `<div class="gal-meta"><span class="gm">${timeAgo(p.created_at)}</span><button type="button" class="gm dist" data-onmap="${p.id}" aria-label="Показать на карте">📍 ${fmtDist(D(p))}</button></div>${confirmPill(p) ? `<div class="gal-conf">${confirmPill(p)}</div>` : ""}`;
+  }
+  // пост без фото: иллюстрация категории
+  function illusHtml(p) {
+    const c = CATS[p.category] || CATS.talk, ic = p.is_sos ? CAT_IC.sos : CAT_IC[p.category] || CAT_IC.talk || "";
+    return `<div class="ill" style="--c:${p.is_sos ? "#ff4d5e" : c.c}"><span class="ill-ic">${ic}</span><span class="ill-dots"></span>${metaOverlay(p)}</div>`;
+  }
   // галерея: все фото и видео публикации, свайп, счетчик 1/N
   function galleryHtml(p) {
     if (!p.media.length) return "";
@@ -97,7 +157,7 @@
       if (sh) return `<div class="gs blur-wrap" data-reveal data-i="${i}"><img data-src="${esc(m.thumb || m.url)}" alt="" decoding="async"><div class="shield${m.sensitive ? " sens" : ""}">${sh}<button type="button">${m.sensitive ? "Показать изображение" : "Показать"}</button></div></div>`;
       return `<div class="gs" data-img data-i="${i}"><img data-src="${esc(m.url)}"${m.thumb && m.thumb !== m.url ? ` data-thumb="${esc(m.thumb)}"` : ""} alt="" decoding="async"></div>`;
     }).join("");
-    return `<div class="gal" data-gal="${p.id}" style="--r:${r.toFixed(3)}"><div class="gal-track">${slides}</div>${n > 1 ? `<span class="gal-n">1/${n}</span><div class="gal-dots">${p.media.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}<div class="heart-burst">${IC.heartOn}</div></div>`;
+    return `<div class="gal" data-gal="${p.id}" style="--r:${r.toFixed(3)}"><div class="gal-track">${slides}</div>${metaOverlay(p)}${n > 1 ? `<span class="gal-n">1/${n}</span><div class="gal-dots">${p.media.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}<div class="heart-burst">${IC.heartOn}</div></div>`;
   }
   const expired = (p) => !!(p.expires_at && new Date(p.expires_at) <= Date.now());
   function statusChip(p) {
@@ -133,12 +193,12 @@
     const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
     return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
-        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><span>${timeAgo(p.created_at)} · <button class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}${statusChip(p)}</span></div>
+        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><span>${esc(nearestDistrict(p) || "Алматы")}${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}${statusChip(p)}</span></div>
         ${tag}
         <button class="pmenu" data-pmenu="${p.id}" aria-label="Меню публикации">${IC.more}</button></header>
       <div class="post-body">
       <div class="post-d${long ? " clamp" : ""}" translate="no">${esc(p.text)}</div>${long ? '<button class="more-t" data-moretext>Показать полностью</button>' : ""}
-      ${galleryHtml(p)}
+      ${p.media.length ? galleryHtml(p) : illusHtml(p)}
       ${meetBar(p)}
       <div class="acts4"><button class="ab4 lk${p.liked ? " on" : ""}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится, ${p.likes}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes}</b></button>
         <button class="ab4" data-cmt="${p.id}" aria-label="Комментарии, ${p.comments}">${IC.cmt}<b>${p.comments}</b></button>
@@ -156,6 +216,7 @@
       const cm = el.querySelector(".ab4[data-cmt]"); if (cm) cm.innerHTML = IC.cmt + `<b>${p.comments}</b>`;
       const sv = el.querySelector("[data-save]"); if (sv) { sv.classList.toggle("on", p.saved); sv.setAttribute("aria-pressed", p.saved); sv.setAttribute("aria-label", p.saved ? "Сохранено" : "Сохранить"); sv.innerHTML = p.saved ? IC.saveOn : IC.save; }
       const mb = el.querySelector(".meet-bar"); if (mb && p.event) mb.outerHTML = meetBar(p);
+      const cf = el.querySelector(".gal-conf"); if (cf) cf.innerHTML = confirmPill(p);
     });
     const pb = document.querySelector("#pdBody > [data-cmt]");
     if (pb && openPostId === p.id) pb.textContent = "💬 " + (p.comments ? "Комментарии · " + p.comments : "Написать комментарий");
@@ -549,6 +610,18 @@
   }
   $("refreshBtn").onclick = () => refreshNew();
 
+  /* ---------- свайпы в ленте: вправо — поиск, влево — уведомления ---------- */
+  (() => {
+    const v = $("v-feed"); let x0 = null, y0 = 0, t0 = 0;
+    const skip = (el) => el.closest(".gal, .fmode, .cats, input, textarea, .leaflet-container, .ev-strip, [data-noswipe]");
+    v.addEventListener("touchstart", (e) => { if (e.touches.length > 1 || skip(e.target)) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
+    v.addEventListener("touchend", (e) => {
+      if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+      if (Date.now() - t0 > 700 || Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+      if (dx > 0) openSearch(); else $("bellBtn").click();
+    }, { passive: true });
+  })();
+
   /* ---------- обновление свайпом вниз ---------- */
   (() => {
     const v = $("v-feed"), ind = document.createElement("div"); ind.className = "ptr"; ind.innerHTML = '<i class="ptr-ic">↓</i>'; v.parentElement.insertBefore(ind, v);
@@ -581,6 +654,13 @@
     try { const r = await api.toggleLike(id); p.liked = r.liked; p.likes = r.likes; patchCard(p); }
     catch (e) { p.liked = !p.liked; p.likes += p.liked ? 1 : -1; patchCard(p); toast("Не удалось: " + e.message); }
   }
+  async function doConfirm(id) {
+    if (!requireAuth("Войдите, чтобы подтвердить")) return;
+    const p = cache.get(id); if (!p) return;
+    const on = !p.confirmed; p.confirmed = on; p.confirms = Math.max(0, (p.confirms || 0) + (on ? 1 : -1)); patchCard(p);
+    try { const r = await api.confirmPost(id, on); p.confirms = r.confirms; p.confirmed = !!r.mine; patchCard(p); if (on) toast("✓ Спасибо! Соседи увидят, что информация подтверждена"); }
+    catch (e) { p.confirmed = !on; p.confirms = Math.max(0, p.confirms + (on ? -1 : 1)); patchCard(p); toast(e.message); }
+  }
   async function doSave(id) {
     if (!requireAuth("Войдите, чтобы сохранять публикации", { t: "save", a: id })) return;
     const p = cache.get(id); if (!p) return;
@@ -605,6 +685,7 @@
     const t = e.target, art = t.closest(".post[data-post]"), p = art && cache.get(art.dataset.post);
     let b;
     if ((b = t.closest("[data-user]"))) return openUser(b.dataset.user);
+    if ((b = t.closest("[data-confirm]"))) return doConfirm(b.dataset.confirm);
     if ((b = t.closest("[data-like]"))) return doLike(b.dataset.like);
     if ((b = t.closest("[data-save]"))) return doSave(b.dataset.save);
     if ((b = t.closest("[data-join]"))) return doJoin(b.dataset.join);
