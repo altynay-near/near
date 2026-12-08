@@ -1,5 +1,5 @@
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "14.9";
+  const APP_VERSION = "15.0";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;

@@ -583,7 +583,7 @@
       cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
       // точное место встречи — первым сообщением в чат участников (его видят только участники)
       if (privPlace && p.event && p.event.chat_id) {
-        const txt = "📍 Точное место встречи: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://www.google.com/maps?q=${privPlace.lat.toFixed(6)},${privPlace.lng.toFixed(6)}`;
+        const txt = "📍 Точное место встречи: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
         api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
       }
       cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = [];

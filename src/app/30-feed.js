@@ -31,10 +31,13 @@
   // MAP-01: режим карты — "на экране" (рамка) или "в радиусе" (как лента)
   let mapMode = "screen";
 
+  const SENSITIVE_HTML = '<svg class="sh-ic" viewBox="0 0 24 24" width="30" height="30"><path d="M3 3l18 18M10.6 5.1A10.5 10.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><b>Чувствительный контент</b><span>Изображение может вызвать дискомфорт</span>';
   function shieldFor(m, ownerId) {
     if (!m) return null;
     if (m.mod_status === "flagged") return "⚠️ Возможно неприемлемое фото";
     if (m.mod_status === "pending" && !(user && user.id === ownerId)) return "⏳ Фото проверяется";
+    // SENSITIVE: травмы, кровь, медицинские кадры — размытие с предупреждением (автор видит без размытия)
+    if (m.sensitive && !(user && user.id === ownerId)) return SENSITIVE_HTML;
     return null;
   }
   /* ---------- иконки панели действий ---------- */
@@ -66,7 +69,7 @@
       const sh = shieldFor(m, p.user_id);
       if (m.type === "video") return videoSlide(p, m, i);
       if (m.state && m.state !== "approved") return stateSlide(p, m, i);
-      if (sh) return `<div class="gs blur-wrap" data-reveal data-i="${i}"><img data-src="${esc(m.thumb || m.url)}" alt="" decoding="async"><div class="shield">${sh}<button type="button">Показать</button></div></div>`;
+      if (sh) return `<div class="gs blur-wrap" data-reveal data-i="${i}"><img data-src="${esc(m.thumb || m.url)}" alt="" decoding="async"><div class="shield${m.sensitive ? " sens" : ""}">${sh}<button type="button">${m.sensitive ? "Показать изображение" : "Показать"}</button></div></div>`;
       return `<div class="gs" data-img data-i="${i}"><img data-src="${esc(m.url)}"${m.thumb && m.thumb !== m.url ? ` data-thumb="${esc(m.thumb)}"` : ""} alt="" decoding="async"></div>`;
     }).join("");
     return `<div class="gal" data-gal="${p.id}" style="--r:${r.toFixed(3)}"><div class="gal-track">${slides}</div>${n > 1 ? `<span class="gal-n">1/${n}</span><div class="gal-dots">${p.media.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}<div class="heart-burst">${IC.heartOn}</div></div>`;

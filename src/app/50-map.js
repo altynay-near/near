@@ -7,10 +7,10 @@
   const htmlMarkers = new Map();
   // карта по умолчанию в теме приложения; кнопка 🌓 запоминает выбор отдельно
   const appTheme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
-  let mapTheme = appTheme(); try { mapTheme = localStorage.getItem("near_map_theme") || appTheme(); } catch (e) {}
+  // v15: карта всегда темная, переключателя светлой темы нет
+  let mapTheme = "dark"; void appTheme;
   async function syncMapTheme() {
-    let fixed = null; try { fixed = localStorage.getItem("near_map_theme"); } catch (e) {}
-    const want = fixed || appTheme(); if (want === mapTheme) return;
+    const want = "dark"; if (want === mapTheme) return;
     mapTheme = want; $("v-map").classList.toggle("light-map", mapTheme === "light");
     if (mapReady) { try { map.setStyle(await mapStyle(mapTheme), { diff: false }); } catch (e) {} }
   }
@@ -393,7 +393,7 @@
         : `<button type="button" class="btn btn-main" data-act="join">Присоединиться</button>`;
     } else if (mine) main = `<button type="button" class="btn btn-main" data-act="open">Подробнее</button>`;
     else if (k === "lost" || k === "found" || k === "talk") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
-    const side = k === "event" ? `<button type="button" class="pc-ib" data-act="route" aria-label="Маршрут">${PC_IC.route}</button><button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>`
+    const side = (k === "event" || k === "deal" || k === "meetup") ? `<button type="button" class="pc-ib" data-act="route" aria-label="Маршрут">${PC_IC.route}</button><button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>`
       : `<button type="button" class="pc-ib" data-act="share" aria-label="Поделиться">${PC_IC.share}</button>`;
     // автор: изменить, добавить фото, закрыть; остальные — подтвердить или сообщить об устранении происшествия
     const links = [];
@@ -446,7 +446,7 @@
       if (a === "open") return openPost(p.id);
       if (a === "share") return sharePost(p);
       if (a === "comments") return openComments(p.id);
-      if (a === "route") return window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, "_blank", "noopener");
+      if (a === "route") return window.open(`https://2gis.kz/almaty/directions/points/%7C${p.lng}%2C${p.lat}`, "_blank", "noopener");  // маршрут в 2ГИС от текущего места
       if (a === "save") { await doSave(p.id); return pcRefresh(p.id); }
       if (a === "edit") return openCreate({ edit: p });
       if (a === "close") { await toggleClosed(p); return pcRefresh(p.id); }
