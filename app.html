@@ -348,7 +348,7 @@
   <div class="view" id="v-chats">
     <div class="ch-top"><b class="ch-t">Чаты</b>
       <button type="button" class="ch-ib" id="chBell" aria-label="Уведомления"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="ch-dot hidden" id="chBellDot"></span></button></div>
-    <div class="seg ch-seg" id="chSeg"><button data-t="general" class="on">Общий чат</button><button data-t="meet">Встречи<span class="ch-cnt hidden" id="meetBadge"></span></button></div>
+    <div class="seg ch-seg" id="chSeg"><button data-t="general" class="on">Общий чат</button><button data-t="dm">Личные<span class="ch-cnt hidden" id="dmBadge"></span></button><button data-t="meet">Встречи<span class="ch-cnt hidden" id="meetBadge"></span></button></div>
     <div id="chBody"></div>
     <div class="ch-general hidden" id="chGeneral">
       <div class="ch-rooms hidden" id="chRooms"></div>
@@ -381,8 +381,11 @@
     <div class="conv-meet hidden" id="convMeet"></div>
     <div class="conv-body" id="convBody">
       <div class="conv-msgs" id="convMsgs" aria-live="polite"></div>
+      <div class="dm-locked hidden" id="dmLocked"></div>
       <div class="cs-reply hidden" id="cvReply"><span></span><button id="cvReplyX" type="button" aria-label="Отменить ответ">✕</button></div>
       <form class="composer" id="composer">
+        <button type="button" class="cbtn att hidden" id="attBtn" aria-label="Вложение"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        <input type="file" id="attFile" accept="image/*,video/*" hidden>
         <input id="msgIn" placeholder="Сообщение..." autocomplete="off" maxlength="1000" aria-label="Сообщение" enterkeyhint="send">
         <button type="submit" class="cbtn send" id="sendBtn" aria-label="Отправить"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button>
       </form>
