@@ -1803,3 +1803,145 @@ body.in-post .app-top,body.in-post .tabbar{display:none}
 .cat-pick button i svg{width:18px;height:18px}
 .cat-pick button b{font-size:14px}.cat-pick button small{font-size:11px;color:var(--muted);line-height:1.25}
 .cat-pick button.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 12%,var(--card))}
+
+/* ===== v16.1: лента — чистая карточка ===== */
+/* вкладки режима: тонкая полоса вместо крупных кнопок */
+.fmode{background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0;gap:0}
+.fmode button{min-height:40px;border-radius:0;font-size:14.5px;position:relative;color:var(--dim)}
+.fmode button.on{background:none;box-shadow:none;color:var(--text)}
+.fmode button.on::after{content:"";position:absolute;left:28%;right:28%;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--grad)}
+/* карточка: без рамки, разделитель — полоса фона */
+#v-feed .post{border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;margin:0!important;padding:0!important;border-bottom:6px solid color-mix(in srgb,var(--bg) 60%,#000)!important}
+#v-feed .post.sos{border-bottom-color:rgba(255,59,92,.35)!important}
+#v-feed .post .post-h{padding:12px 12px 6px 16px;gap:10px;align-items:center}
+#v-feed .post-h .ava,#v-feed .post-h .ava-img{width:40px!important;height:40px!important}
+#v-feed .post .post-h .who b{font-size:15px;font-weight:700}
+#v-feed .post .post-h .who span{font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+#v-feed .post-h .dist{font:inherit;color:inherit;text-decoration:underline dotted;text-underline-offset:2px}
+#v-feed .post-h .cat{background:none;padding:0;font-size:12.5px;font-weight:700;gap:4px;max-width:34%}
+#v-feed .post-h .cat svg{width:14px;height:14px}
+#v-feed .post-body{padding:0}
+#v-feed .post .post-d{padding:0 16px 10px;font-size:15.5px;line-height:1.45}
+#v-feed .post-body .more-t{margin:-6px 16px 10px}
+/* фото — от края до края, без меток поверх */
+#v-feed .post-body .gal{border-radius:0;margin:0;max-height:none}
+#v-feed .post-body .gal{container-type:inline-size}
+#v-feed .gal-track{width:100%;aspect-ratio:auto;height:min(calc(100cqw * var(--r)),520px,64vh)}
+.gs img{background:linear-gradient(100deg,#15151f 30%,#1d1d2a 50%,#15151f 70%) 0 0/300% 100%;animation:skel 1.3s linear infinite}
+.gs img[src]{animation:none}
+.gal-n{top:10px;right:10px;font-size:11px;padding:3px 8px;background:rgba(0,0,0,.5)}
+.gal-conf{left:10px;bottom:24px}
+/* пост без фото: короткий текст крупно в цветной плашке */
+#v-feed .post .post-d.big{margin:0 16px 10px;padding:16px 18px;border-radius:18px;font-size:19px;line-height:1.35;font-weight:600;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 30%,var(--card2)),color-mix(in srgb,var(--c) 8%,var(--card)));border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}
+.txt-conf{padding:0 16px 8px}
+.txt-conf .gm-conf{background:var(--card2);border-color:var(--line);color:var(--text)}
+/* событие: компактная строка */
+#v-feed .post-body .meet-bar{margin:10px 16px 0;padding:8px 8px 8px 12px;border-radius:14px;background:var(--card2);gap:10px}
+#v-feed .mb-i{font-size:13px;gap:0 10px;line-height:1.35}
+#v-feed .mb-i b:first-child{flex-basis:100%;font-size:13.5px}
+#v-feed .mb-go{min-height:40px;min-width:0;border-radius:12px;font-size:14px;font-weight:700;padding:0 16px}
+/* действия */
+#v-feed .acts4{padding:6px 16px 10px;gap:20px}
+#v-feed .acts4 .ab4{color:var(--muted)}
+#v-feed .acts4 .ab4 svg{width:22px;height:22px}
+#v-feed .acts4 .cact{margin-left:auto}
+#v-feed .acts4 .cact~.sv{margin-left:0}
+#v-feed #posts{margin:0 -14px}
+#v-feed .post .post-h .who{min-width:0}
+#v-feed .post .post-h .who b{display:flex;align-items:center;gap:4px;white-space:nowrap;min-width:0}
+#v-feed .who b .nk{font-style:normal;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#v-feed .who b .ago{font-style:normal;font-weight:500;font-size:13px;color:var(--dim);flex-shrink:0}
+#v-feed .who b .ago::before{content:"· ";}
+#v-feed .post-h .cat{border:0!important}
+/* v16.1: плитки разделов в ленте */
+.fcats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 2px 4px}
+.fc{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:0;font:inherit;color:var(--muted);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fc-ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--card));border:1px solid color-mix(in srgb,var(--c) 22%,transparent);transition:transform .15s,background .2s}
+.fc-ic svg{width:24px;height:24px}
+.fc-n{font-size:12.5px;font-weight:600;white-space:nowrap}
+.fc:active .fc-ic{transform:scale(.92)}
+.fc.on .fc-ic{background:var(--c);color:#fff;border-color:var(--c);box-shadow:0 6px 18px color-mix(in srgb,var(--c) 40%,transparent)}
+.fc.on .fc-n{color:var(--text);font-weight:700}
+.fc:focus-visible .fc-ic{outline:2px solid var(--c);outline-offset:2px}
+/* v16.1: "Все" и выбор двух разделов */
+.fcats{grid-template-columns:repeat(5,1fr);gap:4px;padding:12px 0 2px}
+.fc-ic{width:50px;height:50px;position:relative}
+.fc-n{font-size:11.5px}
+.fc-all .fc-ic{color:var(--text);background:var(--card2);border-color:var(--line)}
+.fc-all.on .fc-ic{background:var(--grad);border-color:transparent;color:#fff;box-shadow:0 6px 18px rgba(236,57,142,.35)}
+.fc-k{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;border-radius:9px;background:#fff;color:#111;font-style:normal;font-size:11px;font-weight:800;display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.fc-hint{font-size:12.5px;color:var(--dim);text-align:center;padding:8px 0 2px}
+.fc-hint b{color:var(--text);font-weight:600}
+
+/* ===== v16.2: лента по макету — карточки, разделы плашками, компактный вид ===== */
+/* вкладки режима — сегменты */
+.fmode{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:3px;gap:2px}
+.fmode button{min-height:36px;border-radius:11px;font-size:14px;color:var(--muted)}
+.fmode button.on{background:var(--grad);color:#fff;box-shadow:0 4px 14px rgba(236,57,142,.3)}
+.fmode button.on::after{display:none}
+/* разделы — плашки в строку */
+.fcats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:10px 0 4px;margin:0 -14px;padding-left:14px;padding-right:14px;scroll-padding:14px}
+.fcats::-webkit-scrollbar{display:none}
+.fc{flex-direction:row;flex-shrink:0;gap:7px;padding:5px 12px 5px 5px;border-radius:14px;background:var(--card);border:1px solid var(--line);min-height:40px;position:relative}
+.fc-ic{width:30px;height:30px;border-radius:10px;border:0}
+.fc-ic svg{width:17px;height:17px}
+.fc-n{font-size:13.5px;font-weight:600;color:var(--text)}
+.fc.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,var(--card))}
+.fc.on .fc-ic{box-shadow:none}
+.fc-all{padding-left:12px}.fc-all .fc-ic{display:none}
+.fc-all.on{background:var(--grad);border-color:transparent}.fc-all.on .fc-n{color:#fff}
+.fc-k{top:-6px;right:-6px}
+.fc-hint{text-align:left;padding:6px 2px 0}
+/* карточки */
+#v-feed #posts{margin:0 -4px}
+#v-feed .post{background:var(--card)!important;border:1px solid var(--line)!important;border-radius:20px!important;margin:0 0 10px!important;overflow:hidden}
+#v-feed .post.sos{border-color:rgba(255,59,92,.55)!important}
+#v-feed .post .post-h{padding:10px 8px 6px 12px}
+#v-feed .post-h .ava,#v-feed .post-h .ava-img{width:36px!important;height:36px!important}
+#v-feed .post .post-h .who b{font-size:14.5px}
+#v-feed .who b .ago{font-size:12.5px}
+#v-feed .post .post-h .who span{font-size:12.5px}
+#v-feed .post-h .cat{background:color-mix(in srgb,var(--c) 16%,transparent)!important;padding:4px 9px!important;border-radius:999px;font-size:12px}
+#v-feed .post .post-d{padding:0 14px 10px;font-size:15px}
+#v-feed .post-body .more-t{margin:-6px 14px 10px}
+#v-feed .gal-track{height:min(calc(100cqw * var(--r)),440px,58vh)}
+#v-feed .acts4{padding:4px 14px 10px;gap:18px}
+#v-feed .acts4 .ab4 svg{width:20px;height:20px}
+#v-feed .acts4 .ab4,#v-feed .acts4 .ab4 b{font-size:13px}
+#v-feed .post-body .meet-bar{margin:10px 12px 0}
+/* обсуждение без фото */
+.tt{padding:0 14px 10px;display:flex;flex-direction:column;gap:4px}
+.tt b{font-size:16px;font-weight:700;line-height:1.35;color:var(--text);white-space:pre-wrap;word-wrap:break-word}
+#v-feed .tt .post-d{padding:0;font-size:14.5px;color:var(--muted);line-height:1.45}
+/* компактная карточка: фото слева, суть справа */
+.ck{display:flex;gap:12px;padding:2px 12px 8px}
+.ck-th{flex:0 0 42%;max-width:180px;aspect-ratio:1/1.05;border-radius:14px;overflow:hidden;position:relative;background:#14141e;padding:0;border:0;cursor:pointer;align-self:flex-start}
+.ck-th img{width:100%;height:100%;object-fit:cover;display:block}
+.ck-th i{position:absolute;font-style:normal;color:#fff;font-weight:700}
+.ck-n{right:6px;top:6px;font-size:11.5px;background:rgba(0,0,0,.55);padding:2px 7px;border-radius:999px}
+.ck-play{inset:0;display:grid;place-items:center;font-size:22px;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+.ck-c{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.ck-kind{align-self:flex-start;font-size:11.5px;font-weight:700;color:var(--c);text-transform:uppercase;letter-spacing:.04em}
+.ck-big{font-size:28px;font-weight:800;line-height:1.05;color:var(--c);letter-spacing:-.01em}
+.ck-big s{font-size:14px;font-weight:600;color:var(--dim);margin-left:8px;letter-spacing:0}
+.ck-t{font-size:16.5px;font-weight:700;line-height:1.3;color:var(--text);cursor:pointer;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ck-d{margin:0;font-size:13.5px;line-height:1.4;color:var(--muted);cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ck-row{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted)}
+.ck-row svg{width:16px;height:16px;flex-shrink:0;color:var(--c)}
+.ck-row b{color:var(--text)}
+.ck-b{margin-top:auto;padding-top:4px}
+.ck-btn{width:100%;min-height:40px;border-radius:12px;border:0;background:var(--grad);color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.ck-btn.on{background:var(--card2);color:var(--text);border:1.5px solid var(--c)}
+.ck-btn.ghost,.ck-btn.line{background:none;color:var(--text);border:1.5px solid color-mix(in srgb,var(--c) 70%,transparent)}
+.ck-btn:disabled{opacity:.55}
+.ck-st{font-size:13px;font-weight:700;color:var(--dim)}
+.ck.noth .ck-c{gap:6px}
+.ck.noth .ck-b .ck-btn{width:auto;padding:0 22px}
+@media (max-width:360px){.ck-th{flex-basis:38%}.ck-big{font-size:24px}.ck-t{font-size:15.5px}}
+#v-feed .post-h .ava,#v-feed .post-h .ava-img{width:34px!important;height:34px!important}
+#v-feed .post-h .cat{font-size:11.5px;padding:3px 8px!important;max-width:36%}
+#v-feed .post-h .cat svg{width:12px;height:12px}
+.ck-live{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;font-size:12px;font-weight:700;color:#2bd47d;background:rgba(43,212,125,.12);padding:3px 9px;border-radius:999px}
+.ck-live i{width:7px;height:7px;border-radius:50%;background:#2bd47d;box-shadow:0 0 0 0 rgba(43,212,125,.6);animation:livePulse 1.6s infinite}
+@keyframes livePulse{70%{box-shadow:0 0 0 7px rgba(43,212,125,0)}100%{box-shadow:0 0 0 0 rgba(43,212,125,0)}}
+@media (prefers-reduced-motion:reduce){.ck-live i{animation:none}}
