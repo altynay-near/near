@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.3";
+  const APP_VERSION = "16.4";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -990,29 +990,35 @@ const CFG = window.NEAR_CONFIG || {};
     const note = feedMode === "near" ? `<div class="fmode-note"><span>Показываем в радиусе <b>${fmtDist(R)}</b> ${pos.src === "gps" ? "от вас" : "от: " + esc(placeName())}</span><button type="button" data-mode-edit>Изменить</button></div>` : "";
     return `<div class="fmode" role="tablist">${M.map(([k, t]) => `<button type="button" role="tab" data-mode="${k}" aria-selected="${feedMode === k}" class="${feedMode === k ? "on" : ""}">${t}</button>`).join("")}</div>${note}${fcatsHtml()}`;
   }
-  // v16.3: "Все" + 4 раздела; можно выбрать от одного до трех, четвертый — это уже "Все"
+  // v16.4: одна панель из 4 разделов для ленты и карты; ничего не выбрано — показываем все,
+  // можно выбрать до трех, четвертый снова включает "все"
   const FCATS = [["talk", "Обсуждения"], ["meetup", "События"], ["deal", "Акции"], ["job", "Работа"]];
-  const FC_ALL_IC = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';
   const selCats = () => (feedCat === "all" ? [] : feedCat.split(",").filter((k) => FCATS.some((x) => x[0] === k)));
   const catNames = () => selCats().map((k) => FCATS.find((x) => x[0] === k)[1]);
   function fcatsHtml() {
-    const sel = selCats(), all = !sel.length;
-    const tile = (k, n, ic, on, c) => `<button type="button" class="fc${on ? " on" : ""}${k === "all" ? " fc-all" : ""}" data-fc="${k}" aria-pressed="${on}" style="--c:${c}"><span class="fc-ic">${ic}</span><span class="fc-n">${n}</span></button>`;
-    return `<div class="fcats" data-noswipe role="group" aria-label="Разделы, можно выбрать несколько">${tile("all", "Все", FC_ALL_IC, all, "#EC398E")}${FCATS.map(([k, n]) => tile(k, n, CAT_IC[k], sel.includes(k), CATS[k].c)).join("")}</div>${sel.length ? `<div class="fc-hint">Показываем: <b>${catNames().join(" + ")}</b></div>` : ""}`;
+    const sel = selCats();
+    // по умолчанию выбраны все разделы: все плашки подсвечены
+    return `<div class="fcats${sel.length ? "" : " all"}" data-noswipe role="group" aria-label="Разделы: по умолчанию все, можно выбрать до трех">${FCATS.map(([k, n]) => `<button type="button" class="fc${sel.length ? (sel.includes(k) ? " on" : "") : " on"}" data-fc="${k}" aria-pressed="${!sel.length || sel.includes(k)}" style="--c:${CATS[k].c}"><span class="fc-ic">${CAT_IC[k]}</span><span class="fc-n">${n}</span></button>`).join("")}</div>`;
+  }
+  // общий обработчик: лента и карта всегда показывают одни и те же разделы
+  function onCatTap(k) {
+    pickCat(k); renderModeBar(); if (typeof renderMapCats === "function") renderMapCats();
+    Obs.track("filter_changed", { cat: feedCat }); saveFeedPrefs(); feedDirty = true;
+    if (cur() === "v-feed") loadFeed();
+    if (mapReady) { loadedArea = null; loadMapPosts(true); }
   }
   function pickCat(k) {
     let sel = selCats();
     if (k === "all") sel = [];
+    else if (!sel.length) sel = [k];
     else if (sel.includes(k)) sel = sel.filter((x) => x !== k);
-    else { sel.push(k); if (sel.length >= FCATS.length) { sel = []; toast("Выбраны все разделы"); } }
+    else { sel.push(k); if (sel.length >= FCATS.length) { sel = []; toast("Показываем все разделы"); } }
     feedCat = sel.length ? sel.join(",") : "all";
   }
   const feedCategory = () => { const sel = selCats(); return sel.length ? sel.flatMap((k) => [].concat(catFilter(k))) : null; };
   const placeName = () => (pos.src === "gps" ? "Рядом со мной" : pos.name || "Центр Алматы");
   function renderModeBar() {
-    const sx = ($("cats").querySelector(".fcats") || {}).scrollLeft || 0; // не сбрасываем прокрутку строки разделов
     $("cats").innerHTML = modeBarHtml();
-    const fr = $("cats").querySelector(".fcats"); if (fr) fr.scrollLeft = sx;
     if (feedMode !== "near") { $("locName").textContent = "Алматы"; $("locSub").textContent = feedMode === "friends" ? "публикации друзей" : "весь город"; }
     else { $("locName").textContent = placeName(); $("locSub").textContent = "в радиусе " + fmtDist(R); }
   }
@@ -1027,7 +1033,7 @@ const CFG = window.NEAR_CONFIG || {};
   $("cats").innerHTML = modeBarHtml();
   $("cats").onclick = (e) => {
     const fc = e.target.closest("[data-fc]");
-    if (fc) { pickCat(fc.dataset.fc); renderModeBar(); if (feedCat === "all") { const fr = $("cats").querySelector(".fcats"); if (fr) fr.scrollTo({ left: 0, behavior: "smooth" }); } Obs.track("filter_changed", { cat: feedCat }); feedDirty = true; loadFeed(); return; }
+    if (fc) { onCatTap(fc.dataset.fc); return; }
     const b = e.target.closest("[data-mode]"); if (b) { if (b.dataset.mode !== feedMode) setFeedMode(b.dataset.mode); return; }
     if (e.target.closest("[data-mode-edit]")) $("locBtn").click();
   };
@@ -2701,7 +2707,7 @@ const CFG = window.NEAR_CONFIG || {};
      MAP (MapLibre GL + OpenFreeMap: векторная карта, без ключей)
      ===================================================== */
   const ML_VER = "5.24.1", OFM = "https://tiles.openfreemap.org/styles/";
-  let mlP = null, map = null, mapReady = false, mapPosts = [], mapCat = "all", mapT = null, pendingFocus = null, meMarker = null, selId = null;
+  let mlP = null, map = null, mapReady = false, mapPosts = [], mapT = null, pendingFocus = null, meMarker = null, selId = null;
   let loadedArea = null, reqSeq = 0;
   const htmlMarkers = new Map();
   // карта по умолчанию в теме приложения; кнопка 🌓 запоминает выбор отдельно
@@ -2772,8 +2778,10 @@ const CFG = window.NEAR_CONFIG || {};
   const MAP_PAD = () => ({ top: 150, bottom: 130, left: 24, right: 24 });
   function fitRadius(anim = true) { if (mapReady) map.fitBounds(radBounds(), { padding: MAP_PAD(), duration: anim ? 600 : 0 }); }
 
-  $("mapCats").innerHTML = chipsHtml("all");
-  $("mapCats").onclick = (e) => { const b = e.target.closest("[data-c]"); if (!b) return; mapCat = b.dataset.c; $("mapCats").innerHTML = chipsHtml(mapCat); loadMapPosts(true); };
+  // v16.4: та же панель разделов, что и в ленте; выбор общий
+  function renderMapCats() { $("mapCats").innerHTML = fcatsHtml(); }
+  renderMapCats();
+  $("mapCats").onclick = (e) => { const b = e.target.closest("[data-fc]"); if (b) onCatTap(b.dataset.fc); };
   $("mapRad").onclick = (e) => { const b = e.target.closest("[data-r]"); if (!b) return; setRadius(+b.dataset.r); feedDirty = true; fitRadius(); };
 
   function addOverlays() {
@@ -2971,16 +2979,32 @@ const CFG = window.NEAR_CONFIG || {};
     return `<button class="ms-row${isOld(p) ? " old" : ""}" data-post="${p.id}"><span class="ms-ic" style="--c:${p.is_sos ? "#ff3b5c" : c.c}">${CAT_IC[p.is_sos ? "sos" : p.category] || CAT_IC.talk}</span>
       <span class="ms-tx"><b translate="no">${esc(first)}</b><span>${p.is_sos ? "SOS" : c.n} · ${lab ? lab + " · " : ""}${timeAgo(p.created_at)} · ${fmtDist(D(p))}</span></span>${ageH(p) < 1 && !p.event ? '<i class="ms-new">новое</i>' : ""}</button>`;
   }
+  // v16.4: карточки "Рядом с вами" лентой (фото, суть, расстояние)
+  function nearCard(p) {
+    const c = CATS[p.category] || CATS.talk, x = parsePost(p), cat = p.category === "event" ? "meetup" : p.category;
+    const m = (p.media || []).find((y) => (y.type === "image" || y.type === "video") && (!y.state || y.state === "approved") && !shieldFor(y, p.user_id));
+    const src = m && (m.type === "video" ? m.poster || m.thumb : m.thumb || m.url);
+    let sub = "";
+    if (p.event) { const lab = pinLabel(p); sub = lab === "идет сейчас" ? '<i class="nc-live">идет сейчас</i>' : esc(lab ? (lab === "завтра" ? "Завтра, " + new Date(p.event.starts_at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : "Сегодня, " + lab) : fmtWhen(p.event.starts_at)); }
+    else if (cat === "deal") { const pr = dealPrice(p, x); if (pr) sub = `<b class="nc-pr" style="color:${c.c}">${esc(pr.now)}</b>`; }
+    else if (cat === "job" && x.meta["Оплата"]) sub = esc(x.meta["Оплата"]);
+    else sub = timeAgo(p.created_at);
+    return `<button type="button" class="nc" data-post="${p.id}" style="--c:${p.is_sos ? "#ff3b5c" : c.c}"><span class="nc-im">${src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">` : `<span class="nc-ic">${CAT_IC[p.is_sos ? "sos" : p.category] || CAT_IC.talk}</span>`}</span><span class="nc-t" translate="no">${esc(x.title)}</span><span class="nc-s">${sub}</span><span class="nc-d">${fmtDist(D(p))}</span></button>`;
+  }
   function renderSheet() {
     if (!mapReady) return;
     const list = inView().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))), n = list.length;
     $("msCnt").textContent = n ? "· " + n : "";
     const fresh = list.filter((p) => ageH(p) < 1).length;
     $("msSub").textContent = !n ? "здесь пока тихо" : fresh ? `${fresh} за последний час` : "";
+    // в ленте карточек сначала ближайшие
+    const near = list.slice().sort((a, b) => D(a) - D(b)).slice(0, 15);
+    $("msCards").innerHTML = n ? near.map(nearCard).join("") : '<div class="ms-empty">Здесь пока тихо. Отдалите карту или опубликуйте первым.</div>';
     $("msList").innerHTML = n ? list.map(sheetRow).join("") : '<div class="ms-empty">В этой части города сейчас ничего не происходит. Отдалите карту или опубликуйте первым.</div>';
   }
   function setSheet(open) { msOpen = open; $("mapSheet").classList.toggle("open", open); $("msHead").setAttribute("aria-expanded", open); $("v-map").classList.toggle("sheet-open", open); if (open) $("msList").scrollTop = 0; }
   $("msHead").onclick = () => setSheet(!msOpen);
+  $("msCards").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; const p = cache.get(b.dataset.post); if (p && mapReady) focusPost(p); };
   $("msList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; const p = cache.get(b.dataset.post); setSheet(false); if (p && mapReady) focusPost(p); };
   // свайп по шторке: вверх — открыть, вниз — закрыть
   (() => { let y0 = null; const h = $("mapSheet");
@@ -3014,8 +3038,8 @@ const CFG = window.NEAR_CONFIG || {};
     const bb = map.getBounds(), v = { s: bb.getSouth(), n: bb.getNorth(), w: bb.getWest(), e: bb.getEast() };
     const A = loadedArea;
     if (mapMode === "radius") {
-      if (!force && A && A.mode === "radius" && A.cat === mapCat && A.r === R && A.lat === pos.lat && Date.now() - A.at < 90000) return updateCount();
-    } else if (!force && A && A.mode === "screen" && A.cat === mapCat && A.fm === feedMode && Date.now() - A.at < 90000 && v.s >= A.b.s && v.n <= A.b.n && v.w >= A.b.w && v.e <= A.b.e) return updateCount();
+      if (!force && A && A.mode === "radius" && A.cat === feedCat && A.r === R && A.lat === pos.lat && Date.now() - A.at < 90000) return updateCount();
+    } else if (!force && A && A.mode === "screen" && A.cat === feedCat && A.fm === feedMode && Date.now() - A.at < 90000 && v.s >= A.b.s && v.n <= A.b.n && v.w >= A.b.w && v.e <= A.b.e) return updateCount();
     const dy = (v.n - v.s) * 0.35, dx = (v.e - v.w) * 0.35, b = { s: v.s - dy, n: v.n + dy, w: v.w - dx, e: v.e + dx };
     // устаревший ответ (пользователь уже сдвинул карту) отбрасывается по номеру запроса
     const seq = ++reqSeq; $("mapCount").innerHTML = '<i class="mini-spin"></i> Загружаем...';
@@ -3023,10 +3047,10 @@ const CFG = window.NEAR_CONFIG || {};
     mapCtrl = "AbortController" in window ? new AbortController() : null;
     try {
       const ext = { period: MF.period, friends: (MF.who === "friends" || feedMode === "friends") && !!user, signal: mapCtrl && mapCtrl.signal };
-      const args = mapMode === "radius" ? { lat: pos.lat, lng: pos.lng, radius: R, category: catFilter(mapCat), limit: 400, ...ext } : { bounds: b, category: catFilter(mapCat), limit: 400, ...ext };
+      const args = mapMode === "radius" ? { lat: pos.lat, lng: pos.lng, radius: R, category: feedCategory(), limit: 400, ...ext } : { bounds: b, category: feedCategory(), limit: 400, ...ext };
       const list = remember(await api.listPosts(args));
       if (seq !== reqSeq) return;
-      loadedArea = { b, cat: mapCat, at: Date.now(), mode: mapMode, r: R, lat: pos.lat, fm: feedMode };
+      loadedArea = { b, cat: feedCat, at: Date.now(), mode: mapMode, r: R, lat: pos.lat, fm: feedMode };
       mapPosts = list.filter((p) => p.status !== "closed" && isAlive(p));
       setPostsData(); updateCount(); if (heatOn) setHeatData();
       if (!$("mapList").classList.contains("hidden")) renderMapList();
@@ -3219,6 +3243,8 @@ const CFG = window.NEAR_CONFIG || {};
     if (!mapPosts.some((x) => x.id === p.id) && p.status !== "closed") { mapPosts.push(p); setPostsData(); }
     selectPost(p);
   }
+  $("mapZoomIn").onclick = () => { if (mapReady) map.zoomIn({ duration: 250 }); };
+  $("mapZoomOut").onclick = () => { if (mapReady) map.zoomOut({ duration: 250 }); };
   $("mapLocate").onclick = async () => { if (await useMyLocation()) { feedDirty = true; wide = null; drawMe(); fitRadius(); } else fitRadius(); };
   $("mapListBtn").onclick = () => { const l = $("mapList"); l.classList.toggle("hidden"); $("mapListBtn").textContent = l.classList.contains("hidden") ? "☰" : "🗺"; if (!l.classList.contains("hidden")) renderMapList(); };
   function rowPost(p) {
