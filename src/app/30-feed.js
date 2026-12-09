@@ -28,29 +28,35 @@
     const note = feedMode === "near" ? `<div class="fmode-note"><span>Показываем в радиусе <b>${fmtDist(R)}</b> ${pos.src === "gps" ? "от вас" : "от: " + esc(placeName())}</span><button type="button" data-mode-edit>Изменить</button></div>` : "";
     return `<div class="fmode" role="tablist">${M.map(([k, t]) => `<button type="button" role="tab" data-mode="${k}" aria-selected="${feedMode === k}" class="${feedMode === k ? "on" : ""}">${t}</button>`).join("")}</div>${note}${fcatsHtml()}`;
   }
-  // v16.3: "Все" + 4 раздела; можно выбрать от одного до трех, четвертый — это уже "Все"
+  // v16.4: одна панель из 4 разделов для ленты и карты; ничего не выбрано — показываем все,
+  // можно выбрать до трех, четвертый снова включает "все"
   const FCATS = [["talk", "Обсуждения"], ["meetup", "События"], ["deal", "Акции"], ["job", "Работа"]];
-  const FC_ALL_IC = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';
   const selCats = () => (feedCat === "all" ? [] : feedCat.split(",").filter((k) => FCATS.some((x) => x[0] === k)));
   const catNames = () => selCats().map((k) => FCATS.find((x) => x[0] === k)[1]);
   function fcatsHtml() {
-    const sel = selCats(), all = !sel.length;
-    const tile = (k, n, ic, on, c) => `<button type="button" class="fc${on ? " on" : ""}${k === "all" ? " fc-all" : ""}" data-fc="${k}" aria-pressed="${on}" style="--c:${c}"><span class="fc-ic">${ic}</span><span class="fc-n">${n}</span></button>`;
-    return `<div class="fcats" data-noswipe role="group" aria-label="Разделы, можно выбрать несколько">${tile("all", "Все", FC_ALL_IC, all, "#EC398E")}${FCATS.map(([k, n]) => tile(k, n, CAT_IC[k], sel.includes(k), CATS[k].c)).join("")}</div>${sel.length ? `<div class="fc-hint">Показываем: <b>${catNames().join(" + ")}</b></div>` : ""}`;
+    const sel = selCats();
+    // по умолчанию выбраны все разделы: все плашки подсвечены
+    return `<div class="fcats${sel.length ? "" : " all"}" data-noswipe role="group" aria-label="Разделы: по умолчанию все, можно выбрать до трех">${FCATS.map(([k, n]) => `<button type="button" class="fc${sel.length ? (sel.includes(k) ? " on" : "") : " on"}" data-fc="${k}" aria-pressed="${!sel.length || sel.includes(k)}" style="--c:${CATS[k].c}"><span class="fc-ic">${CAT_IC[k]}</span><span class="fc-n">${n}</span></button>`).join("")}</div>`;
+  }
+  // общий обработчик: лента и карта всегда показывают одни и те же разделы
+  function onCatTap(k) {
+    pickCat(k); renderModeBar(); if (typeof renderMapCats === "function") renderMapCats();
+    Obs.track("filter_changed", { cat: feedCat }); saveFeedPrefs(); feedDirty = true;
+    if (cur() === "v-feed") loadFeed();
+    if (mapReady) { loadedArea = null; loadMapPosts(true); }
   }
   function pickCat(k) {
     let sel = selCats();
     if (k === "all") sel = [];
+    else if (!sel.length) sel = [k];
     else if (sel.includes(k)) sel = sel.filter((x) => x !== k);
-    else { sel.push(k); if (sel.length >= FCATS.length) { sel = []; toast("Выбраны все разделы"); } }
+    else { sel.push(k); if (sel.length >= FCATS.length) { sel = []; toast("Показываем все разделы"); } }
     feedCat = sel.length ? sel.join(",") : "all";
   }
   const feedCategory = () => { const sel = selCats(); return sel.length ? sel.flatMap((k) => [].concat(catFilter(k))) : null; };
   const placeName = () => (pos.src === "gps" ? "Рядом со мной" : pos.name || "Центр Алматы");
   function renderModeBar() {
-    const sx = ($("cats").querySelector(".fcats") || {}).scrollLeft || 0; // не сбрасываем прокрутку строки разделов
     $("cats").innerHTML = modeBarHtml();
-    const fr = $("cats").querySelector(".fcats"); if (fr) fr.scrollLeft = sx;
     if (feedMode !== "near") { $("locName").textContent = "Алматы"; $("locSub").textContent = feedMode === "friends" ? "публикации друзей" : "весь город"; }
     else { $("locName").textContent = placeName(); $("locSub").textContent = "в радиусе " + fmtDist(R); }
   }
@@ -65,7 +71,7 @@
   $("cats").innerHTML = modeBarHtml();
   $("cats").onclick = (e) => {
     const fc = e.target.closest("[data-fc]");
-    if (fc) { pickCat(fc.dataset.fc); renderModeBar(); if (feedCat === "all") { const fr = $("cats").querySelector(".fcats"); if (fr) fr.scrollTo({ left: 0, behavior: "smooth" }); } Obs.track("filter_changed", { cat: feedCat }); feedDirty = true; loadFeed(); return; }
+    if (fc) { onCatTap(fc.dataset.fc); return; }
     const b = e.target.closest("[data-mode]"); if (b) { if (b.dataset.mode !== feedMode) setFeedMode(b.dataset.mode); return; }
     if (e.target.closest("[data-mode-edit]")) $("locBtn").click();
   };
