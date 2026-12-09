@@ -629,7 +629,7 @@
       },
       async meetingJoin(postId) {
         const u = need(); const e = db.events.find((x) => x.post_id === postId); if (!e) throw new Error("Встреча не найдена");
-        if (e.status === "cancelled") throw new Error("Встреча отменена"); if (new Date(e.starts_at) < Date.now()) throw new Error("Встреча уже началась");
+        if (e.status === "cancelled") throw new Error("Встреча отменена"); if (new Date(e.ends_at || new Date(e.starts_at).getTime() + 3 * 3600e3) < Date.now()) throw new Error("Событие уже завершилось");
         let m = db.members.find((x) => x.post_id === postId && x.user_id === u.id);
         if (m && m.status === "excluded") throw new Error("Организатор исключил вас из этой встречи");
         const n = db.members.filter((x) => x.post_id === postId && (x.status || "going") === "going").length;

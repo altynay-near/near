@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.0";
+  const APP_VERSION = "16.1";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -988,8 +988,26 @@ const CFG = window.NEAR_CONFIG || {};
   function modeBarHtml() {
     const M = [["city", "Весь город"], ["near", "Рядом"], ["friends", "Друзья"]];
     const note = feedMode === "near" ? `<div class="fmode-note"><span>Показываем в радиусе <b>${fmtDist(R)}</b> ${pos.src === "gps" ? "от вас" : "от: " + esc(placeName())}</span><button type="button" data-mode-edit>Изменить</button></div>` : "";
-    return `<div class="fmode" role="tablist">${M.map(([k, t]) => `<button type="button" role="tab" data-mode="${k}" aria-selected="${feedMode === k}" class="${feedMode === k ? "on" : ""}">${t}</button>`).join("")}</div>${note}`;
+    return `<div class="fmode" role="tablist">${M.map(([k, t]) => `<button type="button" role="tab" data-mode="${k}" aria-selected="${feedMode === k}" class="${feedMode === k ? "on" : ""}">${t}</button>`).join("")}</div>${note}${fcatsHtml()}`;
   }
+  // v16.1: "Все" + 4 раздела плитками; можно выбрать один или два раздела сразу
+  const FCATS = [["talk", "Обсуждения"], ["meetup", "События"], ["deal", "Акции"], ["job", "Работа"]];
+  const FC_ALL_IC = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';
+  const selCats = () => (feedCat === "all" ? [] : feedCat.split(",").filter((k) => FCATS.some((x) => x[0] === k)));
+  const catNames = () => selCats().map((k) => FCATS.find((x) => x[0] === k)[1]);
+  function fcatsHtml() {
+    const sel = selCats(), all = !sel.length;
+    const tile = (k, n, ic, on, c) => `<button type="button" class="fc${on ? " on" : ""}${k === "all" ? " fc-all" : ""}" data-fc="${k}" aria-pressed="${on}" style="--c:${c}"><span class="fc-ic">${ic}${on && k !== "all" && sel.length > 1 ? `<i class="fc-k">${sel.indexOf(k) + 1}</i>` : ""}</span><span class="fc-n">${n}</span></button>`;
+    return `<div class="fcats" data-noswipe role="group" aria-label="Разделы, можно выбрать до двух">${tile("all", "Все", FC_ALL_IC, all, "#EC398E")}${FCATS.map(([k, n]) => tile(k, n, CAT_IC[k], sel.includes(k), CATS[k].c)).join("")}</div>${sel.length ? `<div class="fc-hint">${sel.length === 1 ? `Показываем: <b>${catNames()[0]}</b> · можно выбрать еще один` : `Показываем: <b>${catNames().join(" + ")}</b>`}</div>` : ""}`;
+  }
+  function pickCat(k) {
+    let sel = selCats();
+    if (k === "all") sel = [];
+    else if (sel.includes(k)) sel = sel.filter((x) => x !== k);
+    else { if (sel.length >= 2) { sel.shift(); toast("Можно выбрать не больше двух разделов"); } sel.push(k); }
+    feedCat = sel.length ? sel.join(",") : "all";
+  }
+  const feedCategory = () => { const sel = selCats(); return sel.length ? sel.flatMap((k) => [].concat(catFilter(k))) : null; };
   const placeName = () => (pos.src === "gps" ? "Рядом со мной" : pos.name || "Центр Алматы");
   function renderModeBar() {
     $("cats").innerHTML = modeBarHtml();
@@ -999,13 +1017,15 @@ const CFG = window.NEAR_CONFIG || {};
   async function setFeedMode(m) {
     if (m === "friends" && !user) { requireAuth("Войдите, чтобы видеть публикации друзей"); return; }
     if (m === "near" && pos.src === "city") await useMyLocation();
-    feedMode = m; feedCat = "all"; FS.friends = m === "friends";
+    feedMode = m; FS.friends = m === "friends";
     if (m === "near" && (!R || R > 10000)) setRadius(3000);
     renderModeBar(); saveFeedPrefs(); Obs.track("filter_changed", { mode: m }); feedDirty = true; loadFeed();
     if (mapReady) { loadedArea = null; loadMapPosts(true); }
   }
   $("cats").innerHTML = modeBarHtml();
   $("cats").onclick = (e) => {
+    const fc = e.target.closest("[data-fc]");
+    if (fc) { pickCat(fc.dataset.fc); renderModeBar(); Obs.track("filter_changed", { cat: feedCat }); feedDirty = true; loadFeed(); return; }
     const b = e.target.closest("[data-mode]"); if (b) { if (b.dataset.mode !== feedMode) setFeedMode(b.dataset.mode); return; }
     if (e.target.closest("[data-mode-edit]")) $("locBtn").click();
   };
@@ -1102,12 +1122,7 @@ const CFG = window.NEAR_CONFIG || {};
     return `<button type="button" class="gm-conf${p.confirmed ? " on" : ""}${n >= 3 ? " ok" : ""}" data-confirm="${p.id}" aria-pressed="${!!p.confirmed}">${p.confirmed ? "✓ Вы подтвердили · " + n : n ? label + " · Подтвердить" : "Подтвердить первым"}</button>`;
   }
   function metaOverlay(p) {
-    return `<div class="gal-meta"><span class="gm">${timeAgo(p.created_at)}</span><button type="button" class="gm dist" data-onmap="${p.id}" aria-label="Показать на карте">📍 ${fmtDist(D(p))}</button></div>${confirmPill(p) ? `<div class="gal-conf">${confirmPill(p)}</div>` : ""}`;
-  }
-  // пост без фото: иллюстрация категории
-  function illusHtml(p) {
-    const c = CATS[p.category] || CATS.talk, ic = p.is_sos ? CAT_IC.sos : CAT_IC[p.category] || CAT_IC.talk || "";
-    return `<div class="ill" style="--c:${p.is_sos ? "#ff4d5e" : c.c}"><span class="ill-ic">${ic}</span><span class="ill-dots"></span>${metaOverlay(p)}</div>`;
+    return confirmPill(p) ? `<div class="gal-conf">${confirmPill(p)}</div>` : "";
   }
   // галерея: все фото и видео публикации, свайп, счетчик 1/N
   function galleryHtml(p) {
@@ -1132,14 +1147,16 @@ const CFG = window.NEAR_CONFIG || {};
     if (p.is_sos) return '<span class="nst red">🆘 SOS</span>';
     return ""; // v15: метку "Актуально" не показываем — свежесть видна по времени
   }
+  // v16.2: скоро / идет сейчас / завершено (по умолчанию событие длится 3 часа)
+  const evEnd = (e) => new Date(e.ends_at || new Date(e.starts_at).getTime() + 3 * 3600e3);
+  const evState = (p) => { const e = p.event; if (!e) return ""; if (e.status === "cancelled") return "cancelled"; if (p.status === "closed" || evEnd(e) < Date.now()) return "ended"; return new Date(e.starts_at) <= Date.now() ? "live" : "soon"; };
   function meetBar(p) {
     if (!p.event) return "";
-    const e = p.event, closed = p.status === "closed" || e.status === "cancelled", started = new Date(e.starts_at) < Date.now();
+    const e = p.event, st = evState(p);
     const mc = p.category === "meetup" ? N.MEET_CATS[e.meet_cat] || N.MEET_CATS.other : null;
     const full = e.capacity && e.members >= e.capacity && !e.joined;
-    const btn = closed ? `<span class="mb-st">${e.status === "cancelled" ? "Отменена" : "Завершена"}</span>`
-      : started ? (p.category === "meetup" ? `<button class="mb-go ghost" data-meet="${p.id}">Участники</button>` : "")
-      : `<button class="mb-go${e.joined ? " on" : ""}" data-join="${p.id}"${full ? " disabled" : ""}>${e.joined ? "✓ Вы идете" : full ? "Мест нет" : p.category === "meetup" ? "Вступить" : "Иду"}</button>`;
+    const btn = st === "cancelled" || st === "ended" ? `<span class="mb-st">${st === "cancelled" ? "Отменено" : "Завершилось"}</span>`
+      : `<button class="mb-go${e.joined ? " on" : ""}" data-join="${p.id}"${full ? " disabled" : ""}>${e.joined ? "✓ Вы участвуете" : full ? "Мест нет" : "Присоединиться"}</button>`;
     return `<div class="meet-bar"><div class="mb-i">${mc ? `<b>${mc.e} ${mc.n}</b>` : ""}<span>🗓 ${fmtWhen(e.starts_at)}</span><span>👥 <b class="mb-n">${p.category === "meetup" ? meetCount(e) + (e.capacity ? "/" + meetTotal(e) : "") : e.members + (e.capacity ? "/" + e.capacity : "")}</b></span></div>${btn}</div>`;
   }
   // v15.1: своя кнопка у каждой категории (у встреч и событий кнопка участия уже в meetBar)
@@ -1151,24 +1168,102 @@ const CFG = window.NEAR_CONFIG || {};
     return a[1] === "cmt" ? `<button type="button" class="cact" style="--c:${c}" data-cmt="${p.id}">${a[0]}</button>` : `<button type="button" class="cact" style="--c:${c}" data-openpost="${p.id}">${a[0]}</button>`;
   }
   const fmtViews = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(".0", "") + "K" : String(n)).replace(".", ",");
+  /* ---------- v16.2: компактная карточка для событий, акций и вакансий ---------- */
+  const CMP_CATS = new Set(["meetup", "event", "deal", "job"]);
+  // разбираем текст поста: заголовок, строка с данными ("Цена: … · График: …") и описание
+  function parsePost(p) {
+    const lines = String(p.text || "").split("\n"), meta = {};
+    let title = (lines[0] || "").trim(), rest = lines.slice(1);
+    const ml = (rest[0] || "").trim();
+    if (ml && /^(Цена|Оплата|График|Скидка|Место|Стоимость|Действует до)/.test(ml)) {
+      ml.split(" · ").forEach((x) => { const m = x.match(/^([^:]+):\s*(.+)$/); if (m) meta[m[1].trim()] = m[2].trim(); else if (/^Действует до/.test(x)) meta["До"] = x.replace(/^Действует до\s*/, ""); });
+      rest = rest.slice(1);
+    }
+    let desc = rest.join("\n").trim();
+    if (!desc && title.length > 70) { const m = title.match(/^(.{12,70}?[.!?])\s+(.+)$/); if (m) { title = m[1]; desc = m[2]; } }
+    else if (!desc) { const m = title.match(/^(.{12,70}?[.!?])\s+(.{8,})$/); if (m) { title = m[1]; desc = m[2]; } }
+    let kind = "";
+    const jm = title.match(/^(Вакансия|Ищу работу):\s*(.*)$/); if (jm) { kind = jm[1]; title = jm[2] || jm[1]; }
+    return { title, desc, meta, kind };
+  }
+  const tenge = (s) => String(s).replace(/\s*₸/, "").trim() + " ₸";
+  function dealPrice(p, x) {
+    const pr = x.meta["Цена"];
+    if (pr) { const m = pr.split("→").map((v) => v.trim()); return m.length > 1 ? { now: m[1], old: m[0] } : { now: m[0] }; }
+    if (x.meta["Скидка"]) return { now: (/^[-−]/.test(x.meta["Скидка"]) ? "" : "−") + x.meta["Скидка"] };
+    const m = String(p.text).match(/(\d[\d\s]{0,9})\s?₸/) || String(p.text).match(/[-−]?\s?(\d{1,2})\s?%/);
+    return m ? { now: /%/.test(m[0]) ? "−" + m[1] + "%" : tenge(m[1]) } : null;
+  }
+  const CMP_IC = {
+    cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>',
+    ppl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.8a3.3 3.3 0 0 1 0 6.4M18 14.8c1.9.7 3 2.5 3.5 5.2"/></svg>',
+    pay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><circle cx="12" cy="12.5" r="2.5"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>'
+  };
+  const cmpRow = (ic, html) => `<div class="ck-row">${CMP_IC[ic]}<span>${html}</span></div>`;
+  function cmpThumb(p) {
+    const m = p.media.find((x) => (x.type === "image" || x.type === "video") && (!x.state || x.state === "approved") && !shieldFor(x, p.user_id));
+    if (!m) return "";
+    const src = m.type === "video" ? m.poster || m.thumb : m.thumb || m.url;
+    if (!src) return "";
+    return `<button type="button" class="ck-th" data-openpost="${p.id}" aria-label="Открыть публикацию"><img src="${esc(src)}" alt="" loading="lazy" decoding="async">${m.type === "video" ? '<i class="ck-play">▶</i>' : ""}${p.media.length > 1 ? `<i class="ck-n">+${p.media.length - 1}</i>` : ""}</button>`;
+  }
+  function cmpBody(p) {
+    const x = parsePost(p), cat = p.category === "event" ? "meetup" : p.category, c = (CATS[cat] || CATS.talk).c, rows = [];
+    let big = "", btn = "";
+    const off = p.status === "closed" || expired(p);
+    if (cat === "meetup" && p.event) {
+      const e = p.event, st = evState(p), full = e.capacity && e.members >= e.capacity && !e.joined;
+      if (st === "live") rows.push(`<div class="ck-live"><i></i>Идет сейчас</div>`);
+      rows.push(cmpRow("cal", esc(fmtWhen(e.starts_at))));
+      rows.push(cmpRow("ppl", `<b>${p.category === "meetup" ? meetCount(e) + (e.capacity ? "/" + meetTotal(e) : "") : e.members + (e.capacity ? "/" + e.capacity : "")}</b> участников`));
+      btn = st === "cancelled" ? `<span class="ck-st">Событие отменено</span>`
+        : st === "ended" ? `<span class="ck-st">Событие завершилось</span>`
+        : `<button type="button" class="ck-btn${e.joined ? " on" : ""}" data-join="${p.id}"${full ? " disabled" : ""}>${e.joined ? "✓ Вы участвуете" : full ? "Мест нет" : "Присоединиться"}</button>`;
+    } else if (cat === "meetup") {
+      if (x.meta["Место"]) rows.push(cmpRow("pin", esc(x.meta["Место"])));
+      if (x.meta["Стоимость"]) rows.push(cmpRow("pay", esc(x.meta["Стоимость"])));
+      btn = off ? "" : `<button type="button" class="ck-btn" data-openpost="${p.id}">Подробнее</button>`;
+    } else if (cat === "deal") {
+      const pr = dealPrice(p, x);
+      if (pr) big = `<div class="ck-big" style="--c:${c}">${esc(pr.now)}${pr.old ? `<s>${esc(pr.old)}</s>` : ""}</div>`;
+      if (x.meta["До"]) rows.push(cmpRow("clock", "до " + esc(x.meta["До"])));
+      btn = off ? "" : `<button type="button" class="ck-btn line" data-openpost="${p.id}">Подробнее</button>`;
+    } else if (cat === "job") {
+      if (x.meta["Оплата"]) rows.push(cmpRow("pay", esc(x.meta["Оплата"])));
+      if (x.meta["График"]) rows.push(cmpRow("clock", esc(x.meta["График"])));
+      btn = off ? "" : `<button type="button" class="ck-btn" data-cmt="${p.id}">${x.kind === "Ищу работу" ? "Предложить работу" : "Откликнуться"}</button>`;
+    }
+    const kind = x.kind ? `<span class="ck-kind">${x.kind}</span>` : "";
+    return `<div class="ck${cmpThumb(p) ? "" : " noth"}" style="--c:${c}">${cmpThumb(p)}<div class="ck-c">${kind}${big}<b class="ck-t" data-openpost="${p.id}" translate="no">${esc(x.title)}</b>${x.desc ? `<p class="ck-d" data-openpost="${p.id}" translate="no">${esc(x.desc)}</p>` : ""}${rows.join("")}${btn ? `<div class="ck-b">${btn}</div>` : ""}</div></div>`;
+  }
+  // обсуждение без фото: первая фраза жирно, остальное обычным текстом
+  function talkText(p) {
+    const t = String(p.text), m = t.match(/^(.{10,90}?[.!?])\s+([\s\S]{6,})$/) || t.match(/^([^\n]{4,90})\n+([\s\S]+)$/);
+    const long = t.length > LONG_TEXT || (t.match(/\n/g) || []).length > 4;
+    return m ? `<div class="tt" translate="no"><b>${esc(m[1])}</b><span class="post-d${long ? " clamp" : ""}">${esc(m[2])}</span></div>${long ? '<button class="more-t" data-moretext>Показать полностью</button>' : ""}`
+      : `<div class="tt" translate="no"><b>${esc(t)}</b></div>`;
+  }
   function card(p) {
     const c = CATS[p.category] || CATS.talk, closed = p.status === "closed", long = p.text.length > LONG_TEXT || (p.text.match(/\n/g) || []).length > 4;
     const catName = c.n;
     const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
-    return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}" data-post="${p.id}">
+    return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}${CMP_CATS.has(p.category) && !p.is_sos ? " cmpc" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
-        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><span>${esc(nearestDistrict(p) || "Алматы")}${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}${statusChip(p)}</span></div>
+        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}<em class="ago">${timeAgo(p.created_at).replace(/\s*назад$/, "")}</em></b><span>${esc(nearestDistrict(p) || "Алматы")} · <button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
         ${tag}
         <button class="pmenu" data-pmenu="${p.id}" aria-label="Меню публикации">${IC.more}</button></header>
       <div class="post-body">
-      <div class="post-d${long ? " clamp" : ""}" translate="no">${esc(p.text)}</div>${long ? '<button class="more-t" data-moretext>Показать полностью</button>' : ""}
-      ${p.media.length ? galleryHtml(p) : illusHtml(p)}
-      ${meetBar(p)}
+      ${CMP_CATS.has(p.category) && !p.is_sos ? cmpBody(p) + (confirmPill(p) ? `<div class="txt-conf">${confirmPill(p)}</div>` : "") : !p.media.length ? talkText(p) + (confirmPill(p) ? `<div class="txt-conf">${confirmPill(p)}</div>` : "") : `
+      <div class="post-d${long ? " clamp" : ""}${!p.media.length && p.text.length <= 140 && !long ? " big" : ""}"${!p.media.length ? ` style="--c:${p.is_sos ? "#ff4d5e" : c.c}"` : ""} translate="no">${esc(p.text)}</div>${long ? '<button class="more-t" data-moretext>Показать полностью</button>' : ""}
+      ${galleryHtml(p)}
+      ${meetBar(p)}`}
       <div class="acts4"><button class="ab4 lk${p.liked ? " on" : ""}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится, ${p.likes}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes}</b></button>
         <button class="ab4" data-cmt="${p.id}" aria-label="Комментарии, ${p.comments}">${IC.cmt}<b>${p.comments}</b></button>
         <button class="ab4 sh" data-share="${p.id}" aria-label="Поделиться">${IC.share}</button>
         <span class="ab4 vw" aria-label="Просмотры, ${p.views || 0}">${IC.eye}<b>${fmtViews(p.views || 0)}</b></span>
-        ${catAction(p)}
+        ${CMP_CATS.has(p.category) ? "" : catAction(p)}
         <button class="ab4 sv${p.saved ? " on" : ""}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? IC.saveOn : IC.save}</button></div>
       </div>
     </article>`;
@@ -1180,6 +1275,7 @@ const CFG = window.NEAR_CONFIG || {};
       const cm = el.querySelector(".ab4[data-cmt]"); if (cm) cm.innerHTML = IC.cmt + `<b>${p.comments}</b>`;
       const sv = el.querySelector("[data-save]"); if (sv) { sv.classList.toggle("on", p.saved); sv.setAttribute("aria-pressed", p.saved); sv.setAttribute("aria-label", p.saved ? "Сохранено" : "Сохранить"); sv.innerHTML = p.saved ? IC.saveOn : IC.save; }
       const mb = el.querySelector(".meet-bar"); if (mb && p.event) mb.outerHTML = meetBar(p);
+      const cmb = el.querySelector(".ck"); if (cmb && CMP_CATS.has(p.category) && !p.is_sos) cmb.outerHTML = cmpBody(p);
       const cf = el.querySelector(".gal-conf"); if (cf) cf.innerHTML = confirmPill(p);
     });
     const pb = document.querySelector("#pdBody > [data-cmt]");
@@ -1200,7 +1296,7 @@ const CFG = window.NEAR_CONFIG || {};
       const full = img.dataset.src, th = img.dataset.thumb; img.crossOrigin = "anonymous";
       // если сервер не разрешил CORS — грузим обычным способом (без кэша в фоне)
       img.onerror = () => { if (img.crossOrigin) { img.onerror = null; img.removeAttribute("crossorigin"); img.classList.remove("lq"); img.src = full; } };
-      if (th) { img.src = th; img.classList.add("lq"); const pre = new Image(); pre.crossOrigin = "anonymous"; pre.decoding = "async"; pre.onload = () => { img.src = full; img.classList.remove("lq"); }; pre.onerror = () => img.classList.remove("lq"); pre.src = full; }
+      if (th) { img.src = th; const pre = new Image(); pre.crossOrigin = "anonymous"; pre.decoding = "async"; pre.onload = () => { img.src = full; img.classList.remove("lq"); }; pre.onerror = () => img.classList.remove("lq"); pre.src = full; }
       else img.src = full;
       img.removeAttribute("data-src");
     }
@@ -1434,8 +1530,8 @@ const CFG = window.NEAR_CONFIG || {};
   const FS = { sort: "new", period: null, friends: false };
   // весь город и друзья — от центра Алматы на 25 км; "Рядом" — от вашего места в выбранном радиусе
   const feedArgs = () => feedMode === "near"
-    ? { lat: pos.lat, lng: pos.lng, radius: R, category: null, sort: FS.sort, period: FS.period, friends: false }
-    : { lat: CITY.lat, lng: CITY.lng, radius: CITY_R, category: null, sort: FS.sort, period: FS.period, friends: feedMode === "friends" && !!user };
+    ? { lat: pos.lat, lng: pos.lng, radius: R, category: feedCategory(), sort: FS.sort, period: FS.period, friends: false }
+    : { lat: CITY.lat, lng: CITY.lng, radius: CITY_R, category: feedCategory(), sort: FS.sort, period: FS.period, friends: feedMode === "friends" && !!user };
   function loadFeedPrefs() {
     const f = prefs.feed || {};
     FS.sort = ["new", "near", "top"].includes(f.sort) ? f.sort : "new"; FS.period = ["today", "week"].includes(f.period) ? f.period : null; FS.friends = false; // v15: друзей нет
@@ -1558,7 +1654,7 @@ const CFG = window.NEAR_CONFIG || {};
   function renderFeed(fromCache) {
     const vis = feedPosts.filter((p) => !hiddenPosts.has(p.id));
     if (!vis.length) {
-      $("posts").innerHTML = F.loading ? '<div class="post sk"></div><div class="post sk"></div>' : `<div class="empty"><b>Здесь пока тихо</b>${feedMode === "friends" ? "Друзья пока ничего не опубликовали." : feedMode === "near" ? `В радиусе ${fmtDist(R)} нет публикаций.<br>Увеличьте радиус или опубликуйте первым!` : "В городе пока нет публикаций. Опубликуйте первым!"}<br><button class="btn btn-main mt12" data-create="talk">+ Опубликовать</button></div>`;
+      $("posts").innerHTML = F.loading ? '<div class="post sk"></div><div class="post sk"></div>' : `<div class="empty"><b>Здесь пока тихо</b>${selCats().length ? `${selCats().length > 1 ? "В разделах" : "В разделе"} ${catNames().map((n) => `"${n}"`).join(" и ")} пока нет публикаций. Опубликуйте первым!` : feedMode === "friends" ? "Друзья пока ничего не опубликовали." : feedMode === "near" ? `В радиусе ${fmtDist(R)} нет публикаций.<br>Увеличьте радиус или опубликуйте первым!` : "В городе пока нет публикаций. Опубликуйте первым!"}<br><button class="btn btn-main mt12" data-create="${selCats()[0] || "talk"}">+ Опубликовать</button></div>`;
       feedTail(); return;
     }
     $("posts").innerHTML = vis.map(card).join("");
@@ -1637,7 +1733,7 @@ const CFG = window.NEAR_CONFIG || {};
     const p = cache.get(id); if (!p || !p.event) return;
     if (p.category === "meetup") {
       if (p.event.joined) return meetingSheet(id);
-      try { const r = await api.meetingJoin(id); p.event.joined = true; p.event.members++; patchCard(p); toast("🤝 Вы в команде! Чат события — во вкладке «Чаты»"); usefulAction("join"); if (r && r.chat_id) refreshChatBadge(); }
+      try { const r = await api.meetingJoin(id); p.event.joined = true; p.event.members++; patchCard(p); toast("🤝 Вы участвуете! Чат события — во вкладке \"Чаты\""); usefulAction("join"); if (r && r.chat_id) refreshChatBadge(); }
       catch (e) { if (!gateError(e)) toast(e.message); }
       return;
     }
@@ -4033,7 +4129,7 @@ const CFG = window.NEAR_CONFIG || {};
           : `<div class="empty mt-empty"><b>Активных событий нет</b>Вступите в событие или создайте свое — чат участников появится здесь<div class="row2 mt12"><button class="btn btn-ghost" id="mtFind">Найти событие</button><button class="btn btn-main" id="mtNew">Создать</button></div></div>`)
           + (old.length ? `<button class="mt-old" id="mtOld"><span class="mt-ic sm">${CH_IC.meeting}</span><span><b>Завершенные события</b><em>${old.length} ${plural(old.length, "чат", "чата", "чатов")}</em></span><i class="${meetOld ? "open" : ""}">›</i></button>${meetOld ? old.map((r) => meetRow(r.c, r.p)).join("") : ""}` : "");
         if ($("mtOld")) $("mtOld").onclick = () => { meetOld = !meetOld; renderChats(); };
-        if ($("mtFind")) $("mtFind").onclick = () => { feedCat = "meetup"; $("cats").innerHTML = chipsHtml("meetup"); hist = []; go("v-feed", false); loadFeed(); };
+        if ($("mtFind")) $("mtFind").onclick = () => { feedCat = "meetup"; renderModeBar(); hist = []; go("v-feed", false); loadFeed(); };
         if ($("mtNew")) $("mtNew").onclick = () => openCreate({ type: "meetup" });
         return;
       }
