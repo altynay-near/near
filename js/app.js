@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "15.5";
+  const APP_VERSION = "16.0";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -121,8 +121,10 @@ const CFG = window.NEAR_CONFIG || {};
   // (проверка мест при вступлении), поэтому для показа добавляем 1
   const meetCount = (e) => (e ? e.members || 0 : 0) + 1;
   const meetTotal = (e) => (e && e.capacity ? e.capacity + 1 : null);
-  const CHIPS = [["all", "Все"], ["incident", "Важное"], ["event", "События"], ["deal", "Акции"], ["lostfound", "Потери"], ["meetup", "Встречи"], ["ad", "Объявления"], ["talk", "Обсуждения"]];
-  const catFilter = (c) => (c === "all" ? null : c === "lostfound" ? ["lost", "found"] : c);
+  const CHIPS = [["all", "Все"], ["talk", "Обсуждения"], ["meetup", "События"], ["deal", "Акции"], ["job", "Работа"]];
+  // v16: старые категории входят в новые разделы
+  const CAT_GROUP = { talk: ["talk", "incident", "lost", "found", "ad", "complaint"], meetup: ["meetup", "event"] };
+  const catFilter = (c) => (c === "all" ? null : CAT_GROUP[c] || c);
   const DISTRICTS = [
     ["Алмалинский", 43.2530, 76.9100], ["Бостандыкский", 43.2150, 76.9050], ["Медеуский", 43.2400, 76.9700], ["Ауэзовский", 43.2300, 76.8400],
     ["Алатауский", 43.2750, 76.8100], ["Наурызбайский", 43.1950, 76.7900], ["Жетысуский", 43.2950, 76.9400], ["Турксибский", 43.3350, 76.9700]
@@ -964,14 +966,15 @@ const CFG = window.NEAR_CONFIG || {};
   let feedDirty = false;
   // v15: иконки категорий (линейные, цвет берется из CATS)
   const CAT_IC = {
-    incident: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
-    event: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+    incident: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    event: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
     deal: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/></svg>',
-    lost: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
-    found: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>',
+    lost: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    found: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     meetup: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
-    ad: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></svg>',
+    ad: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     talk: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    job: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/></svg>',
     sos: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/></svg>'
   };
   const CHIP_CAT = { lostfound: "lost" };
@@ -1090,7 +1093,7 @@ const CFG = window.NEAR_CONFIG || {};
   })();
 
   /* ---------- время и расстояние на фото, статус подтверждения ---------- */
-  const IMPORTANT = (p) => p.is_sos || p.category === "incident" || p.category === "lost";
+  const IMPORTANT = (p) => p.is_sos; // v16: подтверждения — только у SOS
   function confirmPill(p) {
     if (!IMPORTANT(p) || p.status === "closed") return "";
     const n = p.confirms || 0, mine = user && p.user_id === user.id;
@@ -1140,7 +1143,7 @@ const CFG = window.NEAR_CONFIG || {};
     return `<div class="meet-bar"><div class="mb-i">${mc ? `<b>${mc.e} ${mc.n}</b>` : ""}<span>🗓 ${fmtWhen(e.starts_at)}</span><span>👥 <b class="mb-n">${p.category === "meetup" ? meetCount(e) + (e.capacity ? "/" + meetTotal(e) : "") : e.members + (e.capacity ? "/" + e.capacity : "")}</b></span></div>${btn}</div>`;
   }
   // v15.1: своя кнопка у каждой категории (у встреч и событий кнопка участия уже в meetBar)
-  const CAT_ACT = { incident: ["Обсудить", "cmt"], deal: ["Подробнее", "open"], lost: ["Есть информация", "cmt"], found: ["Это мое", "cmt"], ad: ["Подробнее", "open"], talk: ["Обсудить", "cmt"] };
+  const CAT_ACT = { job: ["Откликнуться", "cmt"], deal: ["Подробнее", "open"] };
   function catAction(p) {
     if (p.event || p.status === "closed" || expired(p)) return "";
     const a = CAT_ACT[p.category]; if (!a) return "";
@@ -1150,7 +1153,7 @@ const CFG = window.NEAR_CONFIG || {};
   const fmtViews = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(".0", "") + "K" : String(n)).replace(".", ",");
   function card(p) {
     const c = CATS[p.category] || CATS.talk, closed = p.status === "closed", long = p.text.length > LONG_TEXT || (p.text.match(/\n/g) || []).length > 4;
-    const catName = p.category === "meetup" ? "Встреча" : c.n;
+    const catName = c.n;
     const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
     return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
@@ -1634,7 +1637,7 @@ const CFG = window.NEAR_CONFIG || {};
     const p = cache.get(id); if (!p || !p.event) return;
     if (p.category === "meetup") {
       if (p.event.joined) return meetingSheet(id);
-      try { const r = await api.meetingJoin(id); p.event.joined = true; p.event.members++; patchCard(p); toast("🤝 Вы в команде! Чат встречи — во вкладке «Чаты»"); usefulAction("join"); if (r && r.chat_id) refreshChatBadge(); }
+      try { const r = await api.meetingJoin(id); p.event.joined = true; p.event.members++; patchCard(p); toast("🤝 Вы в команде! Чат события — во вкладке «Чаты»"); usefulAction("join"); if (r && r.chat_id) refreshChatBadge(); }
       catch (e) { if (!gateError(e)) toast(e.message); }
       return;
     }
@@ -1882,7 +1885,7 @@ const CFG = window.NEAR_CONFIG || {};
      экран публикации: заголовок, описание, параметры, место, медиа, действия, комментарии
      ===================================================== */
   const PD_IC = { pin: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>', share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>', send: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>', edit: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>', undo: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>', cmt: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' };
-  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место встречи", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район обсуждения" };
+  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место события", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район обсуждения" };
   let pdComments = [], pdReply = null;
   function renderDetail(p) {
     const c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff3b5c" : c.c, mine = user && user.id === p.user_id;
@@ -1899,7 +1902,7 @@ const CFG = window.NEAR_CONFIG || {};
       const e = p.event;
       main = e.joined ? `<button type="button" class="btn btn-main" data-pd="chat">Открыть чат</button>` : e.capacity && e.members >= e.capacity ? `<button type="button" class="btn pc-done" disabled>Нет свободных мест</button>` : `<button type="button" class="btn btn-main" data-pd="join">Присоединиться</button>`;
     } else if (!st.done && !mine && (p.category === "lost" || p.category === "found")) main = `<button type="button" class="btn btn-main" data-pd="write">${cfg.go}</button>`;
-    else if (!st.done && mine && p.category === "meetup") main = `<button type="button" class="btn btn-main" data-pd="manage">Управлять встречей</button>`;
+    else if (!st.done && mine && p.category === "meetup") main = `<button type="button" class="btn btn-main" data-pd="manage">Управлять событием</button>`;
     // управление для автора: изменить и действие завершения своей категории
     const closeLbl = p.category === "incident" ? "Устранено" : cfg.close || "Неактуально";
     const manage = mine ? `<div class="pd-sec"><div class="pd-st">Управление публикацией</div><div class="pd-own"><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
@@ -2004,7 +2007,9 @@ const CFG = window.NEAR_CONFIG || {};
      CREATE / EDIT — единая форма: категория → название и описание → медиа →
      параметры категории → место → приватность → кнопка
      ===================================================== */
-  const ORDER = ["incident", "event", "deal", "meetup", "lost", "found", "ad", "talk"];
+  // v16: четыре раздела. Старые категории (происшествие, потеряно и т.д.) входят в "Обсуждение"
+  const ORDER = ["talk", "meetup", "deal", "job"];
+  const LEGACY_TALK = ["incident", "lost", "found", "ad", "complaint"];
   const CR_IC = {
     cal: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>', clock: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', users: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>', money: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>', tag: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/></svg>', pin: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', chat: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>', chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>'
   };
@@ -2036,8 +2041,8 @@ const CFG = window.NEAR_CONFIG || {};
         { k: "old", t: "number", label: "Цена без скидки", icon: "money", ph: "₸", max: 10000000, opt: "Указать цены", grp: "price" },
         { k: "new", t: "number", label: "Цена со скидкой", icon: "money", ph: "₸", max: 10000000, grp: "price" },
         { k: "valid", t: "date", label: "Действует до", icon: "cal", req: true }] },
-    meetup: { head: "Организуйте встречу", name: { ph: "Название встречи", req: true }, text: { ph: "Расскажите подробнее: кого и куда приглашаете" }, btn: "Создать встречу", chat: true,
-      loc: "Место встречи", place: "Название места, например: Атакент", fuzzy: true,
+    meetup: { head: "Создайте событие", name: { ph: "Название: футбол, прогулка, концерт", req: true }, text: { ph: "Расскажите подробнее: кого и куда приглашаете" }, btn: "Создать событие", chat: true,
+      loc: "Место события", place: "Название места, например: Атакент", fuzzy: true,
       fields: [
         { k: "act", t: "activity", label: "Тип активности", req: true, ev: true },
         { k: "start", t: "when2", label: "Дата и время", req: true, ev: true },
@@ -2057,8 +2062,14 @@ const CFG = window.NEAR_CONFIG || {};
     ad: { head: "Ваше объявление", name: { ph: "Заголовок: отдам, продам, ищу...", req: true }, text: { ph: "Подробности: состояние, как забрать" }, btn: "Опубликовать объявление",
       loc: "Место", fuzzy: true,
       fields: [{ k: "price", t: "price", label: "Цена", free: "Бесплатно", none: "Не указывать" }, { k: "until", t: "chips", label: "Актуально", def: "7d", opts: [["1d", "1 день"], ["3d", "3 дня"], ["7d", "Неделя"], ["14d", "2 недели"]] }] },
-    talk: { head: "О чем поговорим?", name: { ph: "Тема обсуждения", req: true }, text: { ph: "Опишите подробнее, чтобы соседям было проще ответить", req: true }, btn: "Начать обсуждение",
-      loc: "Район обсуждения", fuzzy: true, autoLoc: true, fields: [] }
+    talk: { head: "О чем хотите рассказать?", name: { ph: "Заголовок", req: false }, text: { ph: "Новость, вопрос, потеря, находка, объявление — пишите как есть", req: true }, btn: "Опубликовать",
+      loc: "Место", fuzzy: true, autoLoc: true, fields: [] },
+    job: { head: "Работа", name: { ph: "Должность: бариста, курьер, няня", req: true }, text: { ph: "Условия: график, обязанности, как связаться через комментарии", req: true }, btn: "Опубликовать",
+      loc: "Где работа", fuzzy: true, autoLoc: true,
+      fields: [
+        { k: "kind", t: "chips", label: "Что публикуете", req: true, def: "hire", opts: [["hire", "Ищу сотрудника"], ["seek", "Ищу работу"]] },
+        { k: "pay", t: "text", label: "Оплата", icon: "money", ph: "например: от 250 000 ₸ или 8 000 ₸ в день", opt: "Указать оплату" },
+        { k: "sched", t: "text", label: "График", icon: "clock", ph: "например: 2/2, с 9 до 18", opt: "Указать график" }] }
   };
   // локальная дата для полей datetime-local / date
   const localISO = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
@@ -2087,8 +2098,8 @@ const CFG = window.NEAR_CONFIG || {};
   function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (e) {} }
 
   /* ---------- категория: сетка до выбора, компактная строка после ---------- */
-  const TYPE_SUB = { incident: "ДТП, пробки, опасность", event: "Афиша и мероприятия", deal: "Скидки поблизости", meetup: "Собраться вместе", lost: "Помогите найти", found: "Найти владельца", ad: "Предложить или найти", talk: "Спросить соседей" };
-  $("typeGrid").innerHTML = ORDER.map((k) => `<button type="button" data-type="${k}" style="--c:${CATS[k].c}"><i>${CAT_IC[k] || ""}</i><b>${CATS[k].n}</b><small>${TYPE_SUB[k]}</small></button>`).join("");
+  const TYPE_SUB = { talk: "Новости, вопросы, потери и находки, объявления", meetup: "Собрать людей: спорт, прогулка, концерт", deal: "Скидки и акции заведений рядом", job: "Вакансии и поиск работы" };
+  $("typeGrid").innerHTML = ORDER.map((k) => `<button type="button" data-type="${k}" class="tg-${k}" style="--c:${CATS[k].c}"><i>${CAT_IC[k] || ""}</i><b>${CATS[k].n}</b><small>${TYPE_SUB[k]}</small></button>`).join("");
   $("typeGrid").onclick = async (e) => {
     const b = e.target.closest("[data-type]"); if (!b || cr.edit) return;
     const t = b.dataset.type;
@@ -2098,7 +2109,19 @@ const CFG = window.NEAR_CONFIG || {};
     }
     setType(t, true);
   };
-  $("crTypeRow").onclick = () => { if (cr.edit) return; $("crTypeBox").classList.remove("hidden"); $("crTypeRow").classList.add("hidden"); $("crTypeBox").scrollIntoView({ block: "start", behavior: "smooth" }); };
+  // v16: тип меняется в нижней шторке, форма остается на экране
+  async function pickType(t) {
+    if (cr.type && t !== cr.type && hasSpecific(cr.type)) {
+      if (!(await confirmSheet("Сменить тип?", "Дата, цены и другие поля раздела \"" + CATS[cr.type].n + "\" не перенесутся. Текст, фото и место сохранятся.", "Сменить"))) return;
+      delete cr.v[cr.type];
+    }
+    setType(t, true);
+  }
+  function typeSheet() {
+    openSheet("Тип публикации", `<div class="cat-pick">${ORDER.map((k) => `<button type="button" data-pt="${k}" class="${k === cr.type ? "on" : ""}" style="--c:${CATS[k].c}"><i>${CAT_IC[k] || ""}</i><b>${CATS[k].n}</b><small>${TYPE_SUB[k]}</small></button>`).join("")}</div>`);
+    qa("[data-pt]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); if (b.dataset.pt !== cr.type) pickType(b.dataset.pt); }));
+  }
+  $("crTypeRow").onclick = () => { if (!cr.edit) typeSheet(); };
   // заполнено ли что-то, кроме значений по умолчанию
   // предупреждаем только если пользователь сам что-то заполнил (значения по умолчанию не считаются)
   function hasSpecific(t) { const f = FORM[t], v = cr.v[t] || {}; return f.fields.some((fd) => (fd.t === "when2" ? v.sDay || v.sTime : v[fd.k] != null && v[fd.k] !== "" && v[fd.k] !== fd.def)); }
@@ -2113,7 +2136,7 @@ const CFG = window.NEAR_CONFIG || {};
     $("crTypeIc").innerHTML = CAT_IC[t] || ""; $("crTypeIc").style.setProperty("--c", CATS[t].c); $("crTypeName").textContent = CATS[t].n;
     $("crTitle").textContent = cr.edit ? "Редактирование" : "Создание";
     $("crHead").textContent = cr.edit ? "Редактирование" : f.head;
-    $("crNameBox").classList.toggle("hidden", !!cr.edit);
+    $("crNameBox").classList.toggle("hidden", !!cr.edit || t === "talk");
     $("crName").placeholder = f.name.ph + (f.name.req ? " *" : " (необязательно)");
     $("crText").placeholder = f.text.ph + (f.text.req ? " *" : "");
     $("pubBtn").textContent = cr.edit ? "Сохранить изменения" : f.btn;
@@ -2138,10 +2161,10 @@ const CFG = window.NEAR_CONFIG || {};
     renderDetails(byUser); renderLoc();
     if (byUser) queueDraft();
   }
-  const PRIV_HINT = { all: "Точка и название места видны всем в ленте и на карте", members: "Всем видно примерное место. Точное место и название придут участникам в чат встречи", approx: "Всем виден только район. Точное место обсудите в чате встречи" };
+  const PRIV_HINT = { all: "Точка и название места видны всем в ленте и на карте", members: "Всем видно примерное место. Точное место и название придут участникам в чат события", approx: "Всем виден только район. Точное место обсудите в чате события" };
   function renderPriv() { qa("#crPrivM [data-priv]").forEach((b) => b.classList.toggle("on", b.dataset.priv === cr.priv)); $("crPrivHint").textContent = PRIV_HINT[cr.priv] || ""; }
   $("crPrivM").onclick = (e) => { const b = e.target.closest("[data-priv]"); if (!b) return; cr.priv = b.dataset.priv; renderPriv(); queueDraft(); };
-  function fuzzyNote() { $("crFuzzyS").textContent = $("crFuzzy").classList.contains("on") ? "Точка смещается примерно на 200 м" + (cr.type === "meetup" ? ". Точное место напишите в чате встречи" : "") : "Показывается точная точка"; }
+  function fuzzyNote() { $("crFuzzyS").textContent = $("crFuzzy").classList.contains("on") ? "Точка смещается примерно на 200 м" + (cr.type === "meetup" ? ". Точное место напишите в чате события" : "") : "Показывается точная точка"; }
 
   /* ---------- поля категории ---------- */
   const fmtDT = (v, time = true) => { const d = new Date(v); if (isNaN(d)) return ""; return d.toLocaleString(LOC(), time ? { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "long" }); };
@@ -2198,7 +2221,7 @@ const CFG = window.NEAR_CONFIG || {};
       html += fieldHtml(fd);
     });
     html += f.privacy ? `<div class="cr-note warn">${CR_IC2.info}<div><b>Не раскрывайте личные данные</b><span>Не публикуйте номера документов, банковских карт, ИИН и фото с ними. Владелец должен сам назвать уникальные приметы.</span></div></div>` : "";
-    html += f.chat && !cr.edit ? `<div class="cr-line">${CR_IC2.chatS}Чат встречи создастся автоматически</div>` : "";
+    html += f.chat && !cr.edit ? `<div class="cr-line">${CR_IC2.chatS}Чат события создастся автоматически</div>` : "";
     box.innerHTML = html;
     box.classList.toggle("hidden", !html);
     if (animate) { box.classList.remove("cr-anim"); void box.offsetWidth; box.classList.add("cr-anim"); }
@@ -2268,6 +2291,8 @@ const CFG = window.NEAR_CONFIG || {};
       if (dr.type || dr.name || dr.text) toast("Восстановлен черновик");
     } else if (t && FORM[t]) $("crFuzzy").classList.toggle("on", !!FORM[t].fuzzy);
     $("crCount").textContent = $("crText").value.length;
+    if (!edit && (LEGACY_TALK.includes(t) || t === "event")) t = t === "event" ? "meetup" : "talk";
+    if (!edit && !t) t = "talk"; // по умолчанию сразу форма "Обсуждения", тип меняется в шторке
     setType(t, false);
     renderMedia();
     if (edit) go("v-create"); else { const c = cur(); if (c !== "v-create" && c !== "v-auth") cr.prev = TABS.includes(c) ? c : "v-feed"; hist = []; go("v-create", false); }
@@ -2381,6 +2406,11 @@ const CFG = window.NEAR_CONFIG || {};
       if (val("valid")) meta.push("Действует до " + fmtDT(val("valid"), false));
     }
     if ((t === "lost" || t === "found") && val("when")) meta.push("Когда: " + fmtDT(val("when")));
+    if (t === "job") {
+      L.length = 0; L.push((val("kind") === "seek" ? "Ищу работу: " : "Вакансия: ") + (name || ""));
+      if (val("pay") && String(val("pay")).trim()) meta.push("Оплата: " + String(val("pay")).trim());
+      if (val("sched") && String(val("sched")).trim()) meta.push("График: " + String(val("sched")).trim());
+    }
     if (t === "ad") { const pr = val("price"); if (pr && pr !== "none") meta.push("Цена: " + (priceTx(pr) || "бесплатно")); const u = untilTx(val("until")); if (u) meta.push("Актуально " + u); }
     if (meta.length) L.push(meta.join(" · "));
     if ((t === "lost" || t === "found") && val("signs") && String(val("signs")).trim()) L.push("Приметы: " + String(val("signs")).trim());
@@ -2458,7 +2488,7 @@ const CFG = window.NEAR_CONFIG || {};
       cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
       // точное место встречи — первым сообщением в чат участников (его видят только участники)
       if (privPlace && p.event && p.event.chat_id) {
-        const txt = "📍 Точное место встречи: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
+        const txt = "📍 Точное место события: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
         api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
       }
       cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = [];
@@ -2466,7 +2496,7 @@ const CFG = window.NEAR_CONFIG || {};
       Obs.track("post_created", { category: p.category, count: p.media.length }); usefulAction("post");
       const waits = p.status === "draft" || p.media.some((m) => m.state && m.state !== "approved");
       toast(waits ? "⏳ Отправлено. Видео обрабатывается и проверяется — опубликуем, когда все файлы пройдут проверку" : "✓ Опубликовано");
-      feedCat = "all"; $("cats").innerHTML = chipsHtml("all"); wide = null; feedDirty = true;
+      feedCat = "all"; renderModeBar(); wide = null; feedDirty = true;
       if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
       if (mapReady) loadMapPosts(true);
       // после публикации открываем саму публикацию
@@ -2958,15 +2988,14 @@ const CFG = window.NEAR_CONFIG || {};
     return { closed, ended, done: closed || ended };
   }
   // подписи кнопок и статусов по категориям (таблица 27.3)
+  // v16: четыре раздела; старые категории ведут себя как "Обсуждение"
+  const PC_TALK = { go: "Обсудить", done: () => "Обсуждение закрыто", close: "Закрыть обсуждение" };
   const PC_CFG = {
-    incident: { go: "Подробнее", done: (s) => (s.closed ? "Устранено" : "Истекло"), close: "Отметить устраненным" },
-    meetup: { go: "Присоединиться", done: () => "Встреча завершена" },
+    talk: PC_TALK, incident: PC_TALK, lost: PC_TALK, found: PC_TALK, ad: PC_TALK,
+    meetup: { go: "Присоединиться", done: () => "Событие завершено" },
     event: { go: "Подробнее", done: () => "Событие прошло" },
     deal: { go: "Посмотреть акцию", done: () => "Акция завершена", close: "Завершить акцию" },
-    lost: { go: "Есть информация", done: () => "Предмет найден", close: "Предмет найден", st: ["В поиске", "Найдено"] },
-    found: { go: "Откликнуться", done: () => "Возвращено", close: "Вернули владельцу", st: ["Ищем владельца", "Возвращено"] },
-    ad: { go: "Подробнее", done: () => "Неактуально", close: "Завершить", st: ["Актуально", "Завершено"] },
-    talk: { go: "Обсудить", done: () => "Обсуждение закрыто", close: "Закрыть обсуждение" }
+    job: { go: "Откликнуться", done: () => "Вакансия закрыта", close: "Закрыть вакансию", st: ["Актуально", "Закрыто"] }
   };
   const pcLine = (ic, html, cls = "") => `<span class="pc-line ${cls}">${PC_IC[ic]}<span>${html}</span></span>`;
   const rub = (n) => Number(n).toLocaleString("ru-RU") + " ₸";
@@ -3004,12 +3033,12 @@ const CFG = window.NEAR_CONFIG || {};
     if (st.done) main = `<button type="button" class="btn pc-done" disabled>${cfg.done(st)}</button>`;
     else if (k === "meetup" && e) {
       const host = mine || (user && (e.host_id === user.id || e.cohost_id === user.id));
-      main = host ? `<button type="button" class="btn btn-main" data-act="manage">Управлять встречей</button>`
+      main = host ? `<button type="button" class="btn btn-main" data-act="manage">Управлять событием</button>`
         : e.joined ? `<button type="button" class="btn btn-main" data-act="chat">Открыть чат</button>`
         : e.capacity && e.members >= e.capacity ? `<button type="button" class="btn pc-done" disabled>Нет свободных мест</button>`
         : `<button type="button" class="btn btn-main" data-act="join">Присоединиться</button>`;
     } else if (mine) main = `<button type="button" class="btn btn-main" data-act="open">Подробнее</button>`;
-    else if (k === "lost" || k === "found" || k === "talk") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
+    else if (PC_CFG[k] === PC_TALK || k === "job") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
     const side = `<button type="button" class="pc-2gis" data-act="route" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`
       + ((k === "event" || k === "deal" || k === "meetup") ? `<button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>` : `<button type="button" class="pc-ib" data-act="share" aria-label="Поделиться">${PC_IC.share}</button>`);
     // автор: изменить, добавить фото, закрыть; остальные — подтвердить или сообщить об устранении происшествия
@@ -3018,7 +3047,7 @@ const CFG = window.NEAR_CONFIG || {};
       links.push(`<button type="button" data-act="edit">${PC_IC.edit}Изменить</button>`);
       if (!pcPhotos(p).length) links.push(`<button type="button" data-act="edit">${PC_IC.photo}Добавить фото</button>`);
       if (cfg.close && !(st.ended && !st.closed)) links.push(`<button type="button" data-act="close">${st.closed ? "Вернуть в актуальные" : cfg.close}</button>`);
-    } else if (k === "incident" && !st.done && user) {
+    } else if (p.is_sos && !st.done && user) {
       links.push(`<button type="button" data-act="confirm">${p.confirmed ? "✓ Вы подтвердили" : "Подтверждаю"} · ${p.confirms || 0}</button><button type="button" data-act="fixed">Уже устранено</button>`);
     }
     return `<div class="pc-acts">${main}${side}</div>${links.length ? `<div class="pc-links">${links.join("")}</div>` : ""}`;
@@ -3252,7 +3281,7 @@ const CFG = window.NEAR_CONFIG || {};
     withWide("eventsList", (list) => {
       const now = new Date(), today = dayKey(now), wk = Date.now() + 7 * 86400e3;
       const ev = upcoming(list).filter((p) => { const t = new Date(p.event.starts_at); return evPeriod === "all" || (evPeriod === "today" ? dayKey(t) === today : t.getTime() < wk); });
-      if (!ev.length) { $("eventsList").innerHTML = `<div class="empty"><b>${evPeriod === "today" ? "Сегодня событий нет" : "Ближайших событий нет"}</b>Создайте первое: футбол, прогулку или встречу соседей</div>`; return; }
+      if (!ev.length) { $("eventsList").innerHTML = `<div class="empty"><b>${evPeriod === "today" ? "Сегодня событий нет" : "Ближайших событий нет"}</b>Создайте первое: футбол, прогулку или концерт</div>`; return; }
       const groups = []; ev.forEach((p) => { const k = dayKey(new Date(p.event.starts_at)); const g = groups.find((x) => x.k === k); if (g) g.items.push(p); else groups.push({ k, items: [p] }); });
       const tomorrow = dayKey(new Date(Date.now() + 86400e3));
       $("eventsList").innerHTML = groups.map((g) => {
@@ -3405,7 +3434,7 @@ const CFG = window.NEAR_CONFIG || {};
   }
   function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) {} }
   loadPrefs();
-  const PREF_LIST = [["sound", "🔊 Звуки и вибрация", true], ["n_like", "❤️ Лайки", true], ["n_comment", "💬 Комментарии и ответы", true], ["n_msg", "✉️ Сообщения", true], ["incident", "🚨 Сигнал: происшествия рядом", true], ["event", "🎉 Сигнал: события и встречи", true], ["deal", "🏷️ Сигнал: акции", false], ["quiet", "🌙 Тихие часы 23:00–08:00 (без звука)", true]];
+  const PREF_LIST = [["sound", "🔊 Звуки и вибрация", true], ["n_like", "❤️ Лайки", true], ["n_comment", "💬 Комментарии и ответы", true], ["n_msg", "✉️ Сообщения", true], ["incident", "🚨 Сигнал: происшествия рядом", true], ["event", "🎉 Сигнал: события рядом", true], ["deal", "🏷️ Сигнал: акции", false], ["quiet", "🌙 Тихие часы 23:00–08:00 (без звука)", true]];
   const prefOn = (k) => { const d = PREF_LIST.find((x) => x[0] === k); return prefs[k] ?? (d ? d[2] : false); };
   /* ---------- звуки (синтез WebAudio, без файлов) ---------- */
   const Sound = (() => {
@@ -3457,8 +3486,8 @@ const CFG = window.NEAR_CONFIG || {};
         ${followStats(user.id, { posts: cnt("posts") }, "pc")}
         <div id="repBox">${repSkeleton()}</div>
         <div class="ph-menu">
-          <button class="sec-row" id="pMeet"><span class="sec-i">📅</span><div><b>Мои встречи</b><small>участие и организация</small></div><span class="chev">›</span></button>
-          <button class="sec-row" id="pRev"><span class="sec-i">⭐</span><div><b>Отзывы</b><small>что пишут участники встреч</small></div><span class="chev">›</span></button>
+          <button class="sec-row" id="pMeet"><span class="sec-i">📅</span><div><b>Мои события</b><small>участие и организация</small></div><span class="chev">›</span></button>
+          <button class="sec-row" id="pRev"><span class="sec-i">⭐</span><div><b>Отзывы</b><small>что пишут участники событий</small></div><span class="chev">›</span></button>
           <button class="sec-row" id="pCom"><span class="sec-i">💬</span><div><b>Мои сообщества</b><small>городской и районный чаты</small></div><span class="chev">›</span></button>
           <button class="sec-row" id="pSec"><span class="sec-i">🛡</span><div><b>Безопасность</b><small>сессия, вход, решения, апелляции</small></div><span class="chev">›</span></button>
         </div>
@@ -3839,10 +3868,10 @@ const CFG = window.NEAR_CONFIG || {};
       <div class="rep-l lvl-${r.level}">${REP_TXT[r.level]}</div>
       <div class="rep-2"><div><small>Организатор</small><b>${stars(r.host_rating)}</b><span>${r.host_reviews} ${plural(r.host_reviews, "отзыв", "отзыва", "отзывов")}</span></div>
         <div><small>Участник</small><b>${stars(r.member_rating)}</b><span>${r.member_reviews} ${plural(r.member_reviews, "отзыв", "отзыва", "отзывов")}</span></div></div>
-      <div class="rep-3"><div><small>Посещаемость встреч</small><b>${r.attendance_pct == null ? "—" : r.attendance_pct + "%"}</b></div><div><small>Благодарности</small><b>${r.thanks}</b></div></div>
-      <p class="rep-note">${fresh ? "Балл появится после 3 отзывов от разных людей и 3 завершенных встреч." : "Репутация не является гарантией безопасности."}</p></div>`;
+      <div class="rep-3"><div><small>Посещаемость событий</small><b>${r.attendance_pct == null ? "—" : r.attendance_pct + "%"}</b></div><div><small>Благодарности</small><b>${r.thanks}</b></div></div>
+      <p class="rep-note">${fresh ? "Балл появится после 3 отзывов от разных людей и 3 завершенных событий." : "Репутация не является гарантией безопасности."}</p></div>`;
     requestAnimationFrame(() => { const f = box.querySelector(".g-fill"); if (f) f.style.strokeDashoffset = f.style.getPropertyValue("--to"); });
-    $("repInfo").onclick = () => openSheet("Из чего складывается репутация", `<div class="rep-parts">${[["Отзывы участников", 30], ["Посещаемость встреч", 25], ["Соблюдение правил", 25], ["Полезная активность", 10], ["История аккаунта", 10]]
+    $("repInfo").onclick = () => openSheet("Из чего складывается репутация", `<div class="rep-parts">${[["Отзывы участников", 30], ["Посещаемость событий", 25], ["Соблюдение правил", 25], ["Полезная активность", 10], ["История аккаунта", 10]]
       .map(([t, w]) => `<div><span>${t}</span><b>${w}%</b><i style="width:${w * 2.4}%"></i></div>`).join("")}</div>
       <p class="dim" style="font-size:12.5px;margin-top:8px">Неподтвержденные жалобы, мало лайков или отсутствие активности балл не снижают. Учитываются только решения модераторов. Начальные веса уточняются по итогам пилота.</p>
       ${mine && r.components ? `<p class="dim" style="font-size:12px;margin-top:6px">Ваши компоненты: отзывы ${r.components.V ?? "—"}, посещаемость ${r.components.A ?? "—"}, правила ${r.components.S ?? "—"}, активность ${r.components.U ?? "—"}, история ${r.components.H ?? "—"}</p>` : ""}`);
@@ -3854,7 +3883,7 @@ const CFG = window.NEAR_CONFIG || {};
       box.innerHTML = list.length ? list.map((r) => `<div class="rv-row"><div class="rv-h">${ava({ name: (r.reviewer && r.reviewer.nickname) || "?", avatar_url: r.reviewer && r.reviewer.avatar_url })}<div><b translate="no">@${esc((r.reviewer && r.reviewer.nickname) || "")}</b><small>${r.target_role === "host" ? "об организаторе" : "об участнике"} · ${timeAgo(r.created_at)}</small></div><span class="rv-s">${"★".repeat(r.rating)}<i>${"★".repeat(5 - r.rating)}</i></span></div>
         ${r.meeting_title ? `<div class="rv-m" translate="no">🤝 ${esc(r.meeting_title.slice(0, 70))}</div>` : ""}${(r.tags || []).length ? `<div class="rv-tags">${r.tags.map((t) => `<span>${esc(N.REVIEW_TAGS[t] || t)}</span>`).join("")}</div>` : ""}
         ${r.comment ? `<p translate="no">${esc(r.comment)}</p>` : ""}<button class="lnk rv-rep" data-rvrep="${r.id}">Пожаловаться</button></div>`).join("")
-        : '<div class="empty"><b>Отзывов пока нет</b>Отзывы оставляют участники после встречи</div>';
+        : '<div class="empty"><b>Отзывов пока нет</b>Отзывы оставляют участники после события</div>';
       box.onclick = (e) => { const b = e.target.closest("[data-rvrep]"); if (b) reportSheet({ type: "review", id: b.dataset.rvrep, user_id: uid, label: "отзыв" }); };
     } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
@@ -3863,17 +3892,17 @@ const CFG = window.NEAR_CONFIG || {};
     if (!requireAuth("Войдите, чтобы оставить отзыв")) return;
     const [targets, p] = await Promise.all([api.reviewTargets(postId).catch(() => []), api.getPost(postId).catch(() => null)]);
     const left = targets.filter((t) => !t.done);
-    if (!left.length) return toast(targets.length ? "Вы уже оценили всех участников этой встречи 💜" : "Отзыв могут оставить только подтвержденные участники в течение 7 дней после встречи");
+    if (!left.length) return toast(targets.length ? "Вы уже оценили всех участников этого события 💜" : "Отзыв могут оставить только подтвержденные участники в течение 7 дней после события");
     const t = left[0]; let rating = 0; const tags = new Set();
     const mc = p && p.event && N.MEET_CATS[p.event.meet_cat];
-    openSheet("Оцените встречу", `<div class="rvf">
-      <div class="rvf-meet"><span>${mc ? mc.e : "🤝"}</span><div><b translate="no">${esc(p ? p.text.slice(0, 60) : "Встреча")}</b><small>Встреча завершена</small></div></div>
-      <div class="rvf-who">${ava({ name: t.nickname || "?", avatar_url: t.avatar_url })}<b translate="no">@${esc(t.nickname || "")}</b><small>${t.role === "host" ? "Организатор встречи" : "Участник встречи"}</small></div>
+    openSheet("Оцените событие", `<div class="rvf">
+      <div class="rvf-meet"><span>${mc ? mc.e : "🤝"}</span><div><b translate="no">${esc(p ? p.text.slice(0, 60) : "Событие")}</b><small>Событие завершено</small></div></div>
+      <div class="rvf-who">${ava({ name: t.nickname || "?", avatar_url: t.avatar_url })}<b translate="no">@${esc(t.nickname || "")}</b><small>${t.role === "host" ? "Организатор события" : "Участник события"}</small></div>
       <div class="rvf-stars" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-st="${n}" role="radio" aria-checked="false" aria-label="${n} из 5">☆</button>`).join("")}</div>
       <div class="rvf-n" id="rvN">Выберите оценку</div>
       <div class="lbl">Что вам понравилось?</div>
       <div class="rvf-tags">${Object.entries(N.REVIEW_TAGS).map(([k, v]) => `<button type="button" data-tag="${k}">${v}</button>`).join("")}</div>
-      <textarea id="rvTx" maxlength="500" rows="3" placeholder="Расскажите о встрече..."></textarea><div class="rvf-cnt"><span id="rvCnt">0</span>/500</div>
+      <textarea id="rvTx" maxlength="500" rows="3" placeholder="Расскажите о событии..."></textarea><div class="rvf-cnt"><span id="rvCnt">0</span>/500</div>
       <button class="btn btn-main big" id="rvSend" disabled>Отправить отзыв</button>
       <p class="dim center" style="font-size:12px;margin-top:8px">Отзыв могут оставить только подтвержденные участники. ${left.length > 1 ? `Еще ${left.length - 1} — после этого.` : ""}</p></div>`);
     const L = $("bsList");
@@ -3892,44 +3921,44 @@ const CFG = window.NEAR_CONFIG || {};
   /* ---------- встреча: участники, отметки, организатор ---------- */
   async function meetingSheet(postId) {
     const [mi, p] = await Promise.all([api.meetingInfo(postId), api.getPost(postId).catch(() => null)]);
-    if (!mi) return toast("Встреча не найдена");
+    if (!mi) return toast("Событие не найдено");
     const role = mi.role, started = new Date(mi.starts_at) < Date.now(), going = mi.members.filter((m) => m.status === "going");
     const mc = N.MEET_CATS[mi.meet_cat] || N.MEET_CATS.other;
     const ATT = { attended: "✓ был(а)", missed: "не пришел(ла)", disputed: "спорно — проверит модератор", unknown: "не отмечено" };
-    openSheet("Встреча", `<div class="mt-h"><span class="mt-c">${mc.e} ${mc.n}</span><b translate="no">${esc(p ? p.text.slice(0, 80) : "")}</b>
+    openSheet("Событие", `<div class="mt-h"><span class="mt-c">${mc.e} ${mc.n}</span><b translate="no">${esc(p ? p.text.slice(0, 80) : "")}</b>
       <small>${fmtWhen(mi.starts_at)}${mi.ends_at ? " — " + fmtWhen(mi.ends_at) : ""} · ${going.length}${mi.capacity ? "/" + mi.capacity : ""} участников</small>
-      ${mi.status === "cancelled" ? `<div class="warn-banner red">Встреча отменена${mi.cancel_reason ? ": " + esc(mi.cancel_reason) : ""}</div>` : ""}</div>
+      ${mi.status === "cancelled" ? `<div class="warn-banner red">Событие отменено${mi.cancel_reason ? ": " + esc(mi.cancel_reason) : ""}</div>` : ""}</div>
       <div class="lbl">Организатор</div><div class="u-row" data-user="${mi.host_id}">${ava({ name: (mi.host && mi.host.nickname) || "?", avatar_url: mi.host && mi.host.avatar_url })}<div class="tx"><b translate="no">@${esc((mi.host && mi.host.nickname) || "")}</b><span>Host${mi.cohost_id ? " · есть co-host" : ""}</span></div></div>
       <div class="lbl mt8">Участники</div>${going.length ? going.map((m) => `<div class="u-row mt-m"><span data-user="${m.user_id}">${ava({ name: m.nickname || "?", avatar_url: m.avatar_url })}</span><div class="tx"><b translate="no">@${esc(m.nickname || "")}${m.user_id === mi.cohost_id ? " · co-host" : ""}</b><span>${started ? ATT[m.attendance] : "идет"}</span></div>
         ${role === "host" || role === "cohost" ? (started ? `<button class="pill-btn" data-mark="${m.user_id}" data-v="1" aria-label="Был">✓</button><button class="pill-btn ghost" data-mark="${m.user_id}" data-v="0" aria-label="Не пришел">✕</button>` : `<button class="pill-btn ghost" data-mact="${m.user_id}" aria-label="Действия с участником">⋯</button>`) : ""}</div>`).join("") : '<div class="empty-mini">Пока никто не вступил</div>'}
       <div class="mt-btns">
-        ${role === "member" && started ? '<button class="btn btn-ghost" id="mtSelfY">Я был(а) на встрече</button><button class="btn btn-ghost" id="mtSelfN">Я не пришел(ла)</button>' : ""}
-        ${mi.chat_id && role ? '<button class="btn btn-ghost" id="mtChat">💬 Чат встречи</button>' : ""}
+        ${role === "member" && started ? '<button class="btn btn-ghost" id="mtSelfY">Я был(а) на событии</button><button class="btn btn-ghost" id="mtSelfN">Я не пришел(ла)</button>' : ""}
+        ${mi.chat_id && role ? '<button class="btn btn-ghost" id="mtChat">💬 Чат события</button>' : ""}
         ${role === "member" && !started && mi.status !== "cancelled" ? '<button class="btn btn-ghost" id="mtLeave">Не смогу прийти</button>' : ""}
-        ${role === "host" && !started && mi.status !== "cancelled" ? '<button class="btn btn-ghost danger-o" id="mtCancel">Отменить встречу</button>' : ""}
+        ${role === "host" && !started && mi.status !== "cancelled" ? '<button class="btn btn-ghost danger-o" id="mtCancel">Отменить событие</button>' : ""}
       </div>
-      <p class="dim" style="font-size:12px;margin-top:8px">Организатор может исключить участника только из своей встречи или ограничить его в чате встречи. Блокировка аккаунта — только решение модератора.</p>`);
+      <p class="dim" style="font-size:12px;margin-top:8px">Организатор может исключить участника только из своего события или ограничить его в чате события. Блокировка аккаунта — только решение модератора.</p>`);
     const L = $("bsList");
     qa("[data-mark]", L).forEach((b) => (b.onclick = async () => { try { const r = await api.meetingMark(postId, b.dataset.mark, b.dataset.v === "1"); toast(r === "disputed" ? "Отметки расходятся — решит модератор" : "Отмечено"); meetingSheet(postId); } catch (e) { toast(e.message); } }));
     qa("[data-mact]", L).forEach((b) => (b.onclick = () => {
       const uid2 = b.dataset.mact;
-      openSheet("Участник", `${role === "host" ? '<button class="opt-row" id="mcCo">⭐ Сделать co-host</button>' : ""}<button class="opt-row danger" id="mcEx">🚪 Исключить из встречи</button>`);
+      openSheet("Участник", `${role === "host" ? '<button class="opt-row" id="mcCo">⭐ Сделать co-host</button>' : ""}<button class="opt-row danger" id="mcEx">🚪 Исключить из события</button>`);
       if ($("mcCo")) $("mcCo").onclick = async () => { try { await api.meetingSetCohost(postId, uid2); toast("Co-host назначен"); meetingSheet(postId); } catch (e) { toast(e.message); } };
-      $("mcEx").onclick = async () => { if (!(await confirmSheet("Исключить участника?", "Он не сможет снова вступить в эту встречу. Это не блокирует аккаунт в NEAR.", "Исключить", true))) return; try { await api.meetingExclude(postId, uid2, "Исключен организатором"); toast("Участник исключен из встречи"); meetingSheet(postId); } catch (e) { toast(e.message); } };
+      $("mcEx").onclick = async () => { if (!(await confirmSheet("Исключить участника?", "Он не сможет снова вступить в это событие. Это не блокирует аккаунт в NEAR.", "Исключить", true))) return; try { await api.meetingExclude(postId, uid2, "Исключен организатором"); toast("Участник исключен из события"); meetingSheet(postId); } catch (e) { toast(e.message); } };
     }));
     if ($("mtSelfY")) $("mtSelfY").onclick = async () => { try { await api.meetingMark(postId, user.id, true); toast("Спасибо! Посещаемость учтена"); closeSheet(); } catch (e) { toast(e.message); } };
     if ($("mtSelfN")) $("mtSelfN").onclick = async () => { try { await api.meetingMark(postId, user.id, false); toast("Отмечено"); closeSheet(); } catch (e) { toast(e.message); } };
     if ($("mtChat")) $("mtChat").onclick = () => { closeSheet(); openConv(mi.chat_id); };
     if ($("mtLeave")) $("mtLeave").onclick = async () => { try { await api.meetingLeave(postId); toast(new Date(mi.starts_at) - Date.now() > 2 * 3600e3 ? "Участие отменено — спасибо, что предупредили" : "Участие отменено"); closeSheet(); const q = cache.get(postId); if (q && q.event) { q.event.joined = false; q.event.members--; patchCard(q); } } catch (e) { toast(e.message); } };
-    if ($("mtCancel")) $("mtCancel").onclick = async () => { if (!(await confirmSheet("Отменить встречу?", "Участники получат уведомление.", "Отменить встречу", true))) return; try { await api.meetingCancel(postId, "Организатор отменил встречу"); toast("Встреча отменена, участники уведомлены"); closeSheet(); } catch (e) { toast(e.message); } };
+    if ($("mtCancel")) $("mtCancel").onclick = async () => { if (!(await confirmSheet("Отменить событие?", "Участники получат уведомление.", "Отменить событие", true))) return; try { await api.meetingCancel(postId, "Организатор отменил(а) событие"); toast("Событие отменено, участники уведомлены"); closeSheet(); } catch (e) { toast(e.message); } };
     L.onclick = (e) => { const u2 = e.target.closest("[data-user]"); if (u2 && !e.target.closest("button[data-mark],button[data-mact]")) { closeSheet(); openUser(u2.dataset.user); } };
   }
   async function myMeetings() {
     const [mine, pend] = await Promise.all([api.myPosts().catch(() => []), api.reviewsPending().catch(() => [])]);
     const hosted = mine.filter((p) => p.category === "meetup");
-    openSheet("Мои встречи", `${pend.length ? '<div class="lbl">Ждут вашего отзыва</div>' + pend.map((x) => `<button class="opt-row" data-rv="${x.post_id}">⭐ <span translate="no">${esc(x.title)}</span><span>${x.left_count}</span></button>`).join("") : ""}
-      <div class="lbl mt8">Организую</div>${hosted.length ? hosted.map((p) => `<button class="opt-row" data-mt="${p.id}">🤝 <span translate="no">${esc(p.text.slice(0, 50))}</span><span>${p.event ? fmtWhen(p.event.starts_at) : ""}</span></button>`).join("") : '<div class="empty-mini">Вы еще не создавали встреч</div>'}
-      <button class="btn btn-main full mt12" data-create="meetup">+ Создать встречу</button>`);
+    openSheet("Мои события", `${pend.length ? '<div class="lbl">Ждут вашего отзыва</div>' + pend.map((x) => `<button class="opt-row" data-rv="${x.post_id}">⭐ <span translate="no">${esc(x.title)}</span><span>${x.left_count}</span></button>`).join("") : ""}
+      <div class="lbl mt8">Организую</div>${hosted.length ? hosted.map((p) => `<button class="opt-row" data-mt="${p.id}">🤝 <span translate="no">${esc(p.text.slice(0, 50))}</span><span>${p.event ? fmtWhen(p.event.starts_at) : ""}</span></button>`).join("") : '<div class="empty-mini">Вы еще не создавали событий</div>'}
+      <button class="btn btn-main full mt12" data-create="meetup">+ Создать событие</button>`);
     qa("[data-rv]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); reviewSheet(b.dataset.rv); }));
     qa("[data-mt]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); meetingSheet(b.dataset.mt); }));
   }
@@ -3940,7 +3969,7 @@ const CFG = window.NEAR_CONFIG || {};
     const seen = JSON.parse(sessionStorage.getItem("near_rv_seen") || "[]");
     const x = list.find((r) => !seen.includes(r.post_id)); if (!x) return;
     seen.push(x.post_id); sessionStorage.setItem("near_rv_seen", JSON.stringify(seen));
-    const t = $("toast"); t.innerHTML = `⭐ Встреча "${esc(x.title.slice(0, 30))}" завершена. <button class="lnk" id="rvGo">Оценить</button>`; t.classList.add("on");
+    const t = $("toast"); t.innerHTML = `⭐ Событие "${esc(x.title.slice(0, 30))}" завершено. <button class="lnk" id="rvGo">Оценить</button>`; t.classList.add("on");
     $("rvGo").onclick = () => { t.classList.remove("on"); reviewSheet(x.post_id); };
     setTimeout(() => t.classList.remove("on"), 7000);
   }
@@ -3986,7 +4015,7 @@ const CFG = window.NEAR_CONFIG || {};
   async function renderChats() {
     setChMode();
     const box = $("chBody");
-    if (!user) { box.innerHTML = `<div class="empty"><b>Общий чат и чаты встреч</b>Общайтесь с соседями и участниками встреч после входа<br><button class="btn btn-main mt12" id="chLogin">Войти</button></div>`; $("chLogin").onclick = () => showAuth("login"); return; }
+    if (!user) { box.innerHTML = `<div class="empty"><b>Общий чат и чаты событий</b>Общайтесь с соседями и участниками событий после входа<br><button class="btn btn-main mt12" id="chLogin">Войти</button></div>`; $("chLogin").onclick = () => showAuth("login"); return; }
     try {
       const list = await api.chatList();
       const meets = list.filter((c) => c.kind === "meeting"), mu = meets.reduce((t, c) => t + (c.unread || 0), 0);
@@ -4000,9 +4029,9 @@ const CFG = window.NEAR_CONFIG || {};
         const posts = await Promise.all(meets.map(meetPost));
         const rows = meets.map((c, i) => ({ c, p: posts[i] })), act = rows.filter((r) => !meetEnded(r.p)), old = rows.filter((r) => meetEnded(r.p));
         if (chTab !== "meet") return;
-        box.innerHTML = (act.length ? `<div class="mt-h"><b>Активные встречи</b><span>${act.length}</span></div>` + act.map((r) => meetRow(r.c, r.p)).join("")
-          : `<div class="empty mt-empty"><b>Активных встреч нет</b>Вступите во встречу или создайте свою — чат участников появится здесь<div class="row2 mt12"><button class="btn btn-ghost" id="mtFind">Найти встречу</button><button class="btn btn-main" id="mtNew">Создать</button></div></div>`)
-          + (old.length ? `<button class="mt-old" id="mtOld"><span class="mt-ic sm">${CH_IC.meeting}</span><span><b>Завершенные встречи</b><em>${old.length} ${plural(old.length, "чат", "чата", "чатов")}</em></span><i class="${meetOld ? "open" : ""}">›</i></button>${meetOld ? old.map((r) => meetRow(r.c, r.p)).join("") : ""}` : "");
+        box.innerHTML = (act.length ? `<div class="mt-h"><b>Активные события</b><span>${act.length}</span></div>` + act.map((r) => meetRow(r.c, r.p)).join("")
+          : `<div class="empty mt-empty"><b>Активных событий нет</b>Вступите в событие или создайте свое — чат участников появится здесь<div class="row2 mt12"><button class="btn btn-ghost" id="mtFind">Найти событие</button><button class="btn btn-main" id="mtNew">Создать</button></div></div>`)
+          + (old.length ? `<button class="mt-old" id="mtOld"><span class="mt-ic sm">${CH_IC.meeting}</span><span><b>Завершенные события</b><em>${old.length} ${plural(old.length, "чат", "чата", "чатов")}</em></span><i class="${meetOld ? "open" : ""}">›</i></button>${meetOld ? old.map((r) => meetRow(r.c, r.p)).join("") : ""}` : "");
         if ($("mtOld")) $("mtOld").onclick = () => { meetOld = !meetOld; renderChats(); };
         if ($("mtFind")) $("mtFind").onclick = () => { feedCat = "meetup"; $("cats").innerHTML = chipsHtml("meetup"); hist = []; go("v-feed", false); loadFeed(); };
         if ($("mtNew")) $("mtNew").onclick = () => openCreate({ type: "meetup" });
@@ -4140,14 +4169,14 @@ const CFG = window.NEAR_CONFIG || {};
     }
     const p = meet ? await meetPost(c) : null, e = p && p.event;
     const ic = meet ? (e && MEET_IC[e.meet_cat]) || CH_IC.meeting : CH_IC[c.kind] || CH_IC.city;
-    const sub = meet ? (e ? `${meetCount(e)}${e.capacity ? "/" + meetTotal(e) : ""} ${plural(meetTotal(e) || meetCount(e), "участник", "участника", "участников")}` : "Участники встречи") : c.kind === "city" ? "Городское сообщество" : "Чат района";
+    const sub = meet ? (e ? `${meetCount(e)}${e.capacity ? "/" + meetTotal(e) : ""} ${plural(meetTotal(e) || meetCount(e), "участник", "участника", "участников")}` : "Участники события") : c.kind === "city" ? "Городское сообщество" : "Чат района";
     $("convWho").innerHTML = `<span class="ch-room-ic k-${c.kind}">${ic}</span><div><b translate="no">${esc(firstLine(c.title))}</b><small>${sub}</small></div>`;
     const box = $("convMeet");
     if (!meet || !e) { box.classList.add("hidden"); box.innerHTML = ""; return; }
     const dn = typeof nearestDistrict === "function" ? nearestDistrict(p) : null, pct = e.capacity ? Math.min(100, Math.round((meetCount(e) / meetTotal(e)) * 100)) : null;
     box.innerHTML = `<div class="cm-row">${CR_IC.cal}<b>${whenTx(e.starts_at)}</b>${meetEnded(p) ? '<span class="cm-end">завершена</span>' : ""}</div>
       <button class="cm-row cm-loc" id="cmLoc">${CR_IC.pin}<span>${dn ? esc(dn) + " район" : "Алматы"} · ${fmtDist(D(p))} от вас</span>${CR_IC.chev}</button>
-      ${pct != null ? `<div class="cm-bar"><div><span>Участники встречи</span><b>${meetCount(e)}/${meetTotal(e)}</b></div><i><s style="width:${pct}%"></s></i></div>` : `<div class="cm-bar"><div><span>Участники встречи</span><b>${meetCount(e)}</b></div></div>`}`;
+      ${pct != null ? `<div class="cm-bar"><div><span>Участники события</span><b>${meetCount(e)}/${meetTotal(e)}</b></div><i><s style="width:${pct}%"></s></i></div>` : `<div class="cm-bar"><div><span>Участники события</span><b>${meetCount(e)}</b></div></div>`}`;
     box.classList.remove("hidden");
     $("cmLoc").onclick = () => showOnMap(p.id);
   }
@@ -4233,7 +4262,7 @@ const CFG = window.NEAR_CONFIG || {};
       $("cmBlock").onclick = () => { closeSheet(); blockUser(convInfo.other_id, "@" + convInfo.other_nick, () => { hist = []; chTab = "dm"; go("v-chats", false); }); };
       return;
     }
-    openSheet(convInfo.title, `${convInfo.kind === "meeting" && convInfo.post_id ? `<button class="opt-row" id="cmMeet">🤝 Открыть встречу</button>` : ""}<button class="opt-row" id="cmRules">📜 Правила общения</button>`);
+    openSheet(convInfo.title, `${convInfo.kind === "meeting" && convInfo.post_id ? `<button class="opt-row" id="cmMeet">🤝 Открыть событие</button>` : ""}<button class="opt-row" id="cmRules">📜 Правила общения</button>`);
     if ($("cmMeet")) $("cmMeet").onclick = () => { closeSheet(); openPost(convInfo.post_id); };
     $("cmRules").onclick = () => { closeSheet(); showRules(); };
   };
@@ -4582,7 +4611,7 @@ const CFG = window.NEAR_CONFIG || {};
       const box = $("admBody"); box.innerHTML = '<div class="spin"></div>';
       try {
         const rows = await api.shieldQueue();
-        const RS = { threat: "🚨 Угроза", minors: "⛔ Несовершеннолетние", intimate: "🔞 Интимный контент", insult: "Оскорбление", evasion: "Подозрение на обход", risk_hold: "Высокий риск", appeal: "Апелляция", media_review: "Файл на проверке", disputed: "Спорная посещаемость", ai_unavailable: "ИИ недоступен", minors_meet: "⛔ Встреча с несовершеннолетним", stalking: "🚨 Слежка через карту", doxxing: "Чужой адрес без согласия", fundraise: "Сбор денег", prepay: "Предоплата за встречу", sos_check: "🆘 Проверить SOS", sensitive: "Чувствительное фото", nsfw: "Фото нарушает правила", scam: "Мошенничество, ссылки", review: "На проверке" };
+        const RS = { threat: "🚨 Угроза", minors: "⛔ Несовершеннолетние", intimate: "🔞 Интимный контент", insult: "Оскорбление", evasion: "Подозрение на обход", risk_hold: "Высокий риск", appeal: "Апелляция", media_review: "Файл на проверке", disputed: "Спорная посещаемость", ai_unavailable: "ИИ недоступен", minors_meet: "⛔ Встреча с несовершеннолетним", stalking: "🚨 Слежка через карту", doxxing: "Чужой адрес без согласия", fundraise: "Сбор денег", prepay: "Предоплата за событие", sos_check: "🆘 Проверить SOS", sensitive: "Чувствительное фото", nsfw: "Фото нарушает правила", scam: "Мошенничество, ссылки", review: "На проверке" };
         box.innerHTML = rows.length ? rows.map((q) => `<div class="q-row p${q.priority}"><div><b>${RS[q.reason] || esc(q.reason)}</b><small>${esc(q.content_type)} · @${esc(q.nickname || "—")} · ${timeAgo(q.created_at)}</small>${q.preview ? `<p translate="no">${esc(q.preview)}</p>` : ""}</div>
           ${q.content_type === "post_media" ? `<button class="btn btn-ghost sm" data-md="${q.content_id}" data-ok="1">Опубликовать</button><button class="btn btn-ghost sm" data-md="${q.content_id}" data-ok="0">Отклонить</button>` : q.user_id ? `<button class="btn btn-ghost sm" data-qu="${q.user_id}">Карточка</button>` : ""}</div>`).join("")
           : '<div class="empty-mini">Очередь пуста 🎉</div>';
