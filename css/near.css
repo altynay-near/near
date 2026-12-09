@@ -1945,3 +1945,73 @@ body.in-post .app-top,body.in-post .tabbar{display:none}
 .ck-live i{width:7px;height:7px;border-radius:50%;background:#2bd47d;box-shadow:0 0 0 0 rgba(43,212,125,.6);animation:livePulse 1.6s infinite}
 @keyframes livePulse{70%{box-shadow:0 0 0 7px rgba(43,212,125,0)}100%{box-shadow:0 0 0 0 rgba(43,212,125,0)}}
 @media (prefers-reduced-motion:reduce){.ck-live i{animation:none}}
+
+/* ===== v16.4: одна панель разделов (лента и карта), карта: масштаб и карточки "Рядом с вами" ===== */
+.fcats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:10px 0 2px;padding:4px;overflow:visible;background:var(--card);border:1px solid var(--line);border-radius:18px}
+.fc{flex-direction:column;justify-content:center;gap:4px;padding:8px 2px 7px;min-height:58px;border:0;border-radius:14px;background:none;min-width:0}
+.fc-ic{width:auto;height:auto;border:0;background:none!important;box-shadow:none!important;color:var(--c)}
+.fc-ic svg{width:22px;height:22px}
+.fc-n{font-size:12px;font-weight:600;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.fc.on{background:linear-gradient(160deg,color-mix(in srgb,var(--c) 92%,#fff 8%),color-mix(in srgb,var(--c) 75%,#000 25%));box-shadow:0 6px 16px color-mix(in srgb,var(--c) 35%,transparent);border:0}
+.fc.on .fc-ic{color:#fff}
+.fc.on .fc-n{color:#fff;font-weight:700}
+.fc:active{transform:scale(.96)}
+/* карта: та же панель сверху */
+#mapCats{display:block;overflow:visible;padding:0;margin:0;flex-wrap:nowrap}
+#mapCats .fcats{margin:0;background:rgba(22,22,34,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+html[data-theme="light"] #mapCats .fcats,.light-map #mapCats .fcats{background:rgba(255,255,255,.95)}
+/* масштаб */
+.map-zoom{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.4);background:rgba(22,22,34,.95)}
+.map-fab .map-zoom button{width:44px;height:44px;border:0;border-radius:0;box-shadow:none;background:none;font-size:24px;font-weight:500;line-height:1;color:var(--text)}
+.map-fab .map-zoom button+button{border-top:1px solid var(--line)}
+.map-fab .map-zoom button:active{background:rgba(255,255,255,.08)}
+html[data-theme="light"] .map-zoom{background:var(--surf)}
+/* шторка: карточки лентой в свернутом виде */
+.map-sheet{max-height:226px}
+.map-sheet.open{max-height:min(62vh,520px)}
+.ms-head{min-height:52px;padding:12px 16px 8px}
+.ms-all{margin-left:auto;font-size:22px;color:var(--dim);transition:transform .2s}
+.map-sheet.open .ms-all{transform:rotate(90deg)}
+.ms-cards{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;padding:0 12px 12px;scroll-snap-type:x proximity;overscroll-behavior-x:contain;flex-shrink:0}
+.ms-cards::-webkit-scrollbar{display:none}
+.map-sheet.open .ms-cards{display:none}
+.map-sheet:not(.open) .ms-list{display:none}
+.nc{flex:0 0 132px;scroll-snap-align:start;display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--card2);border:1px solid var(--line);border-radius:14px;overflow:hidden;padding:0 0 8px;cursor:pointer}
+.nc-im{height:74px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 22%,var(--card));margin-bottom:4px;overflow:hidden}
+.nc-im img{width:100%;height:100%;object-fit:cover;display:block}
+.nc-ic{color:var(--c)}.nc-ic svg{width:28px;height:28px}
+.nc-t{padding:0 9px;font-size:13px;font-weight:700;line-height:1.25;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:32px}
+.nc-s{padding:0 9px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nc-pr{font-weight:800}
+.nc-live{font-style:normal;color:#2bd47d;font-weight:700}
+.nc-d{padding:0 9px;font-size:11.5px;color:var(--dim)}
+.ms-cards .ms-empty{padding:6px 4px 12px;font-size:13px;color:var(--dim)}
+#v-map .map-fab{bottom:calc(84px + 238px + env(safe-area-inset-bottom))}
+@media (max-height:700px){.map-fab #mapTheme{display:none}}
+.nc-t{max-height:calc(13px * 1.25 * 2 + 1px);min-height:0}
+.nc-im{height:68px}
+.map-sheet{max-height:232px}
+.nc{padding-bottom:9px}
+/* v16.4: компактная панель разделов в одну строку */
+.fcats{display:flex;gap:3px;padding:3px;margin:8px 0 0;border-radius:14px}
+.fc{flex:1 1 auto;flex-direction:row;gap:4px;min-height:34px;padding:0 6px;border-radius:11px;justify-content:center}
+.fc-ic svg{width:15px;height:15px}
+.fc-n{font-size:12px}
+.fc.on{box-shadow:none}
+/* все выбраны (по умолчанию): мягкая подсветка цветом раздела */
+.fcats.all .fc.on{background:color-mix(in srgb,var(--c) 20%,transparent)}
+.fcats.all .fc.on .fc-ic{color:var(--c)}
+.fcats.all .fc.on .fc-n{color:var(--text);font-weight:600}
+.fc-n{overflow:visible;text-overflow:clip;max-width:none;letter-spacing:-.1px}
+.fc{padding:0 5px}
+@media (max-width:370px){.fc-n{font-size:11.5px}.fc{padding:0 3px;gap:3px}.fc-ic svg{width:14px;height:14px}}
+@media (max-width:340px){.fc-ic{display:none}}
+@media (max-width:370px){#v-feed .post-h .cat{font-size:0!important;gap:0;padding:5px 7px!important}#v-feed .post-h .cat svg{width:14px;height:14px}}
+/* v16.4: плашки разделов одинаковой ширины; иконка над названием, чтобы влезали и длинные казахские слова */
+.fcats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:3px}
+.fc{flex-direction:column;gap:2px;min-height:44px;padding:4px 2px;min-width:0}
+.fc-ic{display:block}
+.fc-ic svg{width:16px;height:16px;display:block}
+.fc-n{font-size:11.5px;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.1px}
+@media (max-width:370px){.fc-n{font-size:11px}.fc{padding:4px 1px;gap:2px}.fc-ic svg{width:15px;height:15px}}
+@media (max-width:340px){.fc-ic{display:block}}
