@@ -38,7 +38,7 @@
   async function renderChats() {
     setChMode();
     const box = $("chBody");
-    if (!user) { box.innerHTML = `<div class="empty"><b>Общий чат и чаты встреч</b>Общайтесь с соседями и участниками встреч после входа<br><button class="btn btn-main mt12" id="chLogin">Войти</button></div>`; $("chLogin").onclick = () => showAuth("login"); return; }
+    if (!user) { box.innerHTML = `<div class="empty"><b>Общий чат и чаты событий</b>Общайтесь с соседями и участниками событий после входа<br><button class="btn btn-main mt12" id="chLogin">Войти</button></div>`; $("chLogin").onclick = () => showAuth("login"); return; }
     try {
       const list = await api.chatList();
       const meets = list.filter((c) => c.kind === "meeting"), mu = meets.reduce((t, c) => t + (c.unread || 0), 0);
@@ -52,9 +52,9 @@
         const posts = await Promise.all(meets.map(meetPost));
         const rows = meets.map((c, i) => ({ c, p: posts[i] })), act = rows.filter((r) => !meetEnded(r.p)), old = rows.filter((r) => meetEnded(r.p));
         if (chTab !== "meet") return;
-        box.innerHTML = (act.length ? `<div class="mt-h"><b>Активные встречи</b><span>${act.length}</span></div>` + act.map((r) => meetRow(r.c, r.p)).join("")
-          : `<div class="empty mt-empty"><b>Активных встреч нет</b>Вступите во встречу или создайте свою — чат участников появится здесь<div class="row2 mt12"><button class="btn btn-ghost" id="mtFind">Найти встречу</button><button class="btn btn-main" id="mtNew">Создать</button></div></div>`)
-          + (old.length ? `<button class="mt-old" id="mtOld"><span class="mt-ic sm">${CH_IC.meeting}</span><span><b>Завершенные встречи</b><em>${old.length} ${plural(old.length, "чат", "чата", "чатов")}</em></span><i class="${meetOld ? "open" : ""}">›</i></button>${meetOld ? old.map((r) => meetRow(r.c, r.p)).join("") : ""}` : "");
+        box.innerHTML = (act.length ? `<div class="mt-h"><b>Активные события</b><span>${act.length}</span></div>` + act.map((r) => meetRow(r.c, r.p)).join("")
+          : `<div class="empty mt-empty"><b>Активных событий нет</b>Вступите в событие или создайте свое — чат участников появится здесь<div class="row2 mt12"><button class="btn btn-ghost" id="mtFind">Найти событие</button><button class="btn btn-main" id="mtNew">Создать</button></div></div>`)
+          + (old.length ? `<button class="mt-old" id="mtOld"><span class="mt-ic sm">${CH_IC.meeting}</span><span><b>Завершенные события</b><em>${old.length} ${plural(old.length, "чат", "чата", "чатов")}</em></span><i class="${meetOld ? "open" : ""}">›</i></button>${meetOld ? old.map((r) => meetRow(r.c, r.p)).join("") : ""}` : "");
         if ($("mtOld")) $("mtOld").onclick = () => { meetOld = !meetOld; renderChats(); };
         if ($("mtFind")) $("mtFind").onclick = () => { feedCat = "meetup"; $("cats").innerHTML = chipsHtml("meetup"); hist = []; go("v-feed", false); loadFeed(); };
         if ($("mtNew")) $("mtNew").onclick = () => openCreate({ type: "meetup" });
@@ -192,14 +192,14 @@
     }
     const p = meet ? await meetPost(c) : null, e = p && p.event;
     const ic = meet ? (e && MEET_IC[e.meet_cat]) || CH_IC.meeting : CH_IC[c.kind] || CH_IC.city;
-    const sub = meet ? (e ? `${meetCount(e)}${e.capacity ? "/" + meetTotal(e) : ""} ${plural(meetTotal(e) || meetCount(e), "участник", "участника", "участников")}` : "Участники встречи") : c.kind === "city" ? "Городское сообщество" : "Чат района";
+    const sub = meet ? (e ? `${meetCount(e)}${e.capacity ? "/" + meetTotal(e) : ""} ${plural(meetTotal(e) || meetCount(e), "участник", "участника", "участников")}` : "Участники события") : c.kind === "city" ? "Городское сообщество" : "Чат района";
     $("convWho").innerHTML = `<span class="ch-room-ic k-${c.kind}">${ic}</span><div><b translate="no">${esc(firstLine(c.title))}</b><small>${sub}</small></div>`;
     const box = $("convMeet");
     if (!meet || !e) { box.classList.add("hidden"); box.innerHTML = ""; return; }
     const dn = typeof nearestDistrict === "function" ? nearestDistrict(p) : null, pct = e.capacity ? Math.min(100, Math.round((meetCount(e) / meetTotal(e)) * 100)) : null;
     box.innerHTML = `<div class="cm-row">${CR_IC.cal}<b>${whenTx(e.starts_at)}</b>${meetEnded(p) ? '<span class="cm-end">завершена</span>' : ""}</div>
       <button class="cm-row cm-loc" id="cmLoc">${CR_IC.pin}<span>${dn ? esc(dn) + " район" : "Алматы"} · ${fmtDist(D(p))} от вас</span>${CR_IC.chev}</button>
-      ${pct != null ? `<div class="cm-bar"><div><span>Участники встречи</span><b>${meetCount(e)}/${meetTotal(e)}</b></div><i><s style="width:${pct}%"></s></i></div>` : `<div class="cm-bar"><div><span>Участники встречи</span><b>${meetCount(e)}</b></div></div>`}`;
+      ${pct != null ? `<div class="cm-bar"><div><span>Участники события</span><b>${meetCount(e)}/${meetTotal(e)}</b></div><i><s style="width:${pct}%"></s></i></div>` : `<div class="cm-bar"><div><span>Участники события</span><b>${meetCount(e)}</b></div></div>`}`;
     box.classList.remove("hidden");
     $("cmLoc").onclick = () => showOnMap(p.id);
   }
@@ -285,7 +285,7 @@
       $("cmBlock").onclick = () => { closeSheet(); blockUser(convInfo.other_id, "@" + convInfo.other_nick, () => { hist = []; chTab = "dm"; go("v-chats", false); }); };
       return;
     }
-    openSheet(convInfo.title, `${convInfo.kind === "meeting" && convInfo.post_id ? `<button class="opt-row" id="cmMeet">🤝 Открыть встречу</button>` : ""}<button class="opt-row" id="cmRules">📜 Правила общения</button>`);
+    openSheet(convInfo.title, `${convInfo.kind === "meeting" && convInfo.post_id ? `<button class="opt-row" id="cmMeet">🤝 Открыть событие</button>` : ""}<button class="opt-row" id="cmRules">📜 Правила общения</button>`);
     if ($("cmMeet")) $("cmMeet").onclick = () => { closeSheet(); openPost(convInfo.post_id); };
     $("cmRules").onclick = () => { closeSheet(); showRules(); };
   };

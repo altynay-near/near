@@ -1,5 +1,5 @@
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "15.5";
+  const APP_VERSION = "16.0";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -117,8 +117,10 @@ const CFG = window.NEAR_CONFIG || {};
   // (проверка мест при вступлении), поэтому для показа добавляем 1
   const meetCount = (e) => (e ? e.members || 0 : 0) + 1;
   const meetTotal = (e) => (e && e.capacity ? e.capacity + 1 : null);
-  const CHIPS = [["all", "Все"], ["incident", "Важное"], ["event", "События"], ["deal", "Акции"], ["lostfound", "Потери"], ["meetup", "Встречи"], ["ad", "Объявления"], ["talk", "Обсуждения"]];
-  const catFilter = (c) => (c === "all" ? null : c === "lostfound" ? ["lost", "found"] : c);
+  const CHIPS = [["all", "Все"], ["talk", "Обсуждения"], ["meetup", "События"], ["deal", "Акции"], ["job", "Работа"]];
+  // v16: старые категории входят в новые разделы
+  const CAT_GROUP = { talk: ["talk", "incident", "lost", "found", "ad", "complaint"], meetup: ["meetup", "event"] };
+  const catFilter = (c) => (c === "all" ? null : CAT_GROUP[c] || c);
   const DISTRICTS = [
     ["Алмалинский", 43.2530, 76.9100], ["Бостандыкский", 43.2150, 76.9050], ["Медеуский", 43.2400, 76.9700], ["Ауэзовский", 43.2300, 76.8400],
     ["Алатауский", 43.2750, 76.8100], ["Наурызбайский", 43.1950, 76.7900], ["Жетысуский", 43.2950, 76.9400], ["Турксибский", 43.3350, 76.9700]

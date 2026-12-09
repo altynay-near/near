@@ -17,7 +17,7 @@
      экран публикации: заголовок, описание, параметры, место, медиа, действия, комментарии
      ===================================================== */
   const PD_IC = { pin: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>', share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>', send: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>', edit: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>', undo: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>', cmt: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' };
-  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место встречи", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район обсуждения" };
+  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место события", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район обсуждения" };
   let pdComments = [], pdReply = null;
   function renderDetail(p) {
     const c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff3b5c" : c.c, mine = user && user.id === p.user_id;
@@ -34,7 +34,7 @@
       const e = p.event;
       main = e.joined ? `<button type="button" class="btn btn-main" data-pd="chat">Открыть чат</button>` : e.capacity && e.members >= e.capacity ? `<button type="button" class="btn pc-done" disabled>Нет свободных мест</button>` : `<button type="button" class="btn btn-main" data-pd="join">Присоединиться</button>`;
     } else if (!st.done && !mine && (p.category === "lost" || p.category === "found")) main = `<button type="button" class="btn btn-main" data-pd="write">${cfg.go}</button>`;
-    else if (!st.done && mine && p.category === "meetup") main = `<button type="button" class="btn btn-main" data-pd="manage">Управлять встречей</button>`;
+    else if (!st.done && mine && p.category === "meetup") main = `<button type="button" class="btn btn-main" data-pd="manage">Управлять событием</button>`;
     // управление для автора: изменить и действие завершения своей категории
     const closeLbl = p.category === "incident" ? "Устранено" : cfg.close || "Неактуально";
     const manage = mine ? `<div class="pd-sec"><div class="pd-st">Управление публикацией</div><div class="pd-own"><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
@@ -139,7 +139,9 @@
      CREATE / EDIT — единая форма: категория → название и описание → медиа →
      параметры категории → место → приватность → кнопка
      ===================================================== */
-  const ORDER = ["incident", "event", "deal", "meetup", "lost", "found", "ad", "talk"];
+  // v16: четыре раздела. Старые категории (происшествие, потеряно и т.д.) входят в "Обсуждение"
+  const ORDER = ["talk", "meetup", "deal", "job"];
+  const LEGACY_TALK = ["incident", "lost", "found", "ad", "complaint"];
   const CR_IC = {
     cal: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>', clock: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', users: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>', money: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>', tag: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/></svg>', pin: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', chat: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>', chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>'
   };
@@ -171,8 +173,8 @@
         { k: "old", t: "number", label: "Цена без скидки", icon: "money", ph: "₸", max: 10000000, opt: "Указать цены", grp: "price" },
         { k: "new", t: "number", label: "Цена со скидкой", icon: "money", ph: "₸", max: 10000000, grp: "price" },
         { k: "valid", t: "date", label: "Действует до", icon: "cal", req: true }] },
-    meetup: { head: "Организуйте встречу", name: { ph: "Название встречи", req: true }, text: { ph: "Расскажите подробнее: кого и куда приглашаете" }, btn: "Создать встречу", chat: true,
-      loc: "Место встречи", place: "Название места, например: Атакент", fuzzy: true,
+    meetup: { head: "Создайте событие", name: { ph: "Название: футбол, прогулка, концерт", req: true }, text: { ph: "Расскажите подробнее: кого и куда приглашаете" }, btn: "Создать событие", chat: true,
+      loc: "Место события", place: "Название места, например: Атакент", fuzzy: true,
       fields: [
         { k: "act", t: "activity", label: "Тип активности", req: true, ev: true },
         { k: "start", t: "when2", label: "Дата и время", req: true, ev: true },
@@ -192,8 +194,14 @@
     ad: { head: "Ваше объявление", name: { ph: "Заголовок: отдам, продам, ищу...", req: true }, text: { ph: "Подробности: состояние, как забрать" }, btn: "Опубликовать объявление",
       loc: "Место", fuzzy: true,
       fields: [{ k: "price", t: "price", label: "Цена", free: "Бесплатно", none: "Не указывать" }, { k: "until", t: "chips", label: "Актуально", def: "7d", opts: [["1d", "1 день"], ["3d", "3 дня"], ["7d", "Неделя"], ["14d", "2 недели"]] }] },
-    talk: { head: "О чем поговорим?", name: { ph: "Тема обсуждения", req: true }, text: { ph: "Опишите подробнее, чтобы соседям было проще ответить", req: true }, btn: "Начать обсуждение",
-      loc: "Район обсуждения", fuzzy: true, autoLoc: true, fields: [] }
+    talk: { head: "О чем хотите рассказать?", name: { ph: "Заголовок", req: false }, text: { ph: "Новость, вопрос, потеря, находка, объявление — пишите как есть", req: true }, btn: "Опубликовать",
+      loc: "Место", fuzzy: true, autoLoc: true, fields: [] },
+    job: { head: "Работа", name: { ph: "Должность: бариста, курьер, няня", req: true }, text: { ph: "Условия: график, обязанности, как связаться через комментарии", req: true }, btn: "Опубликовать",
+      loc: "Где работа", fuzzy: true, autoLoc: true,
+      fields: [
+        { k: "kind", t: "chips", label: "Что публикуете", req: true, def: "hire", opts: [["hire", "Ищу сотрудника"], ["seek", "Ищу работу"]] },
+        { k: "pay", t: "text", label: "Оплата", icon: "money", ph: "например: от 250 000 ₸ или 8 000 ₸ в день", opt: "Указать оплату" },
+        { k: "sched", t: "text", label: "График", icon: "clock", ph: "например: 2/2, с 9 до 18", opt: "Указать график" }] }
   };
   // локальная дата для полей datetime-local / date
   const localISO = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
@@ -222,8 +230,8 @@
   function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (e) {} }
 
   /* ---------- категория: сетка до выбора, компактная строка после ---------- */
-  const TYPE_SUB = { incident: "ДТП, пробки, опасность", event: "Афиша и мероприятия", deal: "Скидки поблизости", meetup: "Собраться вместе", lost: "Помогите найти", found: "Найти владельца", ad: "Предложить или найти", talk: "Спросить соседей" };
-  $("typeGrid").innerHTML = ORDER.map((k) => `<button type="button" data-type="${k}" style="--c:${CATS[k].c}"><i>${CAT_IC[k] || ""}</i><b>${CATS[k].n}</b><small>${TYPE_SUB[k]}</small></button>`).join("");
+  const TYPE_SUB = { talk: "Новости, вопросы, потери и находки, объявления", meetup: "Собрать людей: спорт, прогулка, концерт", deal: "Скидки и акции заведений рядом", job: "Вакансии и поиск работы" };
+  $("typeGrid").innerHTML = ORDER.map((k) => `<button type="button" data-type="${k}" class="tg-${k}" style="--c:${CATS[k].c}"><i>${CAT_IC[k] || ""}</i><b>${CATS[k].n}</b><small>${TYPE_SUB[k]}</small></button>`).join("");
   $("typeGrid").onclick = async (e) => {
     const b = e.target.closest("[data-type]"); if (!b || cr.edit) return;
     const t = b.dataset.type;
@@ -233,7 +241,19 @@
     }
     setType(t, true);
   };
-  $("crTypeRow").onclick = () => { if (cr.edit) return; $("crTypeBox").classList.remove("hidden"); $("crTypeRow").classList.add("hidden"); $("crTypeBox").scrollIntoView({ block: "start", behavior: "smooth" }); };
+  // v16: тип меняется в нижней шторке, форма остается на экране
+  async function pickType(t) {
+    if (cr.type && t !== cr.type && hasSpecific(cr.type)) {
+      if (!(await confirmSheet("Сменить тип?", "Дата, цены и другие поля раздела \"" + CATS[cr.type].n + "\" не перенесутся. Текст, фото и место сохранятся.", "Сменить"))) return;
+      delete cr.v[cr.type];
+    }
+    setType(t, true);
+  }
+  function typeSheet() {
+    openSheet("Тип публикации", `<div class="cat-pick">${ORDER.map((k) => `<button type="button" data-pt="${k}" class="${k === cr.type ? "on" : ""}" style="--c:${CATS[k].c}"><i>${CAT_IC[k] || ""}</i><b>${CATS[k].n}</b><small>${TYPE_SUB[k]}</small></button>`).join("")}</div>`);
+    qa("[data-pt]", $("bsList")).forEach((b) => (b.onclick = () => { closeSheet(); if (b.dataset.pt !== cr.type) pickType(b.dataset.pt); }));
+  }
+  $("crTypeRow").onclick = () => { if (!cr.edit) typeSheet(); };
   // заполнено ли что-то, кроме значений по умолчанию
   // предупреждаем только если пользователь сам что-то заполнил (значения по умолчанию не считаются)
   function hasSpecific(t) { const f = FORM[t], v = cr.v[t] || {}; return f.fields.some((fd) => (fd.t === "when2" ? v.sDay || v.sTime : v[fd.k] != null && v[fd.k] !== "" && v[fd.k] !== fd.def)); }
@@ -248,7 +268,7 @@
     $("crTypeIc").innerHTML = CAT_IC[t] || ""; $("crTypeIc").style.setProperty("--c", CATS[t].c); $("crTypeName").textContent = CATS[t].n;
     $("crTitle").textContent = cr.edit ? "Редактирование" : "Создание";
     $("crHead").textContent = cr.edit ? "Редактирование" : f.head;
-    $("crNameBox").classList.toggle("hidden", !!cr.edit);
+    $("crNameBox").classList.toggle("hidden", !!cr.edit || t === "talk");
     $("crName").placeholder = f.name.ph + (f.name.req ? " *" : " (необязательно)");
     $("crText").placeholder = f.text.ph + (f.text.req ? " *" : "");
     $("pubBtn").textContent = cr.edit ? "Сохранить изменения" : f.btn;
@@ -273,10 +293,10 @@
     renderDetails(byUser); renderLoc();
     if (byUser) queueDraft();
   }
-  const PRIV_HINT = { all: "Точка и название места видны всем в ленте и на карте", members: "Всем видно примерное место. Точное место и название придут участникам в чат встречи", approx: "Всем виден только район. Точное место обсудите в чате встречи" };
+  const PRIV_HINT = { all: "Точка и название места видны всем в ленте и на карте", members: "Всем видно примерное место. Точное место и название придут участникам в чат события", approx: "Всем виден только район. Точное место обсудите в чате события" };
   function renderPriv() { qa("#crPrivM [data-priv]").forEach((b) => b.classList.toggle("on", b.dataset.priv === cr.priv)); $("crPrivHint").textContent = PRIV_HINT[cr.priv] || ""; }
   $("crPrivM").onclick = (e) => { const b = e.target.closest("[data-priv]"); if (!b) return; cr.priv = b.dataset.priv; renderPriv(); queueDraft(); };
-  function fuzzyNote() { $("crFuzzyS").textContent = $("crFuzzy").classList.contains("on") ? "Точка смещается примерно на 200 м" + (cr.type === "meetup" ? ". Точное место напишите в чате встречи" : "") : "Показывается точная точка"; }
+  function fuzzyNote() { $("crFuzzyS").textContent = $("crFuzzy").classList.contains("on") ? "Точка смещается примерно на 200 м" + (cr.type === "meetup" ? ". Точное место напишите в чате события" : "") : "Показывается точная точка"; }
 
   /* ---------- поля категории ---------- */
   const fmtDT = (v, time = true) => { const d = new Date(v); if (isNaN(d)) return ""; return d.toLocaleString(LOC(), time ? { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "long" }); };
@@ -333,7 +353,7 @@
       html += fieldHtml(fd);
     });
     html += f.privacy ? `<div class="cr-note warn">${CR_IC2.info}<div><b>Не раскрывайте личные данные</b><span>Не публикуйте номера документов, банковских карт, ИИН и фото с ними. Владелец должен сам назвать уникальные приметы.</span></div></div>` : "";
-    html += f.chat && !cr.edit ? `<div class="cr-line">${CR_IC2.chatS}Чат встречи создастся автоматически</div>` : "";
+    html += f.chat && !cr.edit ? `<div class="cr-line">${CR_IC2.chatS}Чат события создастся автоматически</div>` : "";
     box.innerHTML = html;
     box.classList.toggle("hidden", !html);
     if (animate) { box.classList.remove("cr-anim"); void box.offsetWidth; box.classList.add("cr-anim"); }
@@ -403,6 +423,8 @@
       if (dr.type || dr.name || dr.text) toast("Восстановлен черновик");
     } else if (t && FORM[t]) $("crFuzzy").classList.toggle("on", !!FORM[t].fuzzy);
     $("crCount").textContent = $("crText").value.length;
+    if (!edit && (LEGACY_TALK.includes(t) || t === "event")) t = t === "event" ? "meetup" : "talk";
+    if (!edit && !t) t = "talk"; // по умолчанию сразу форма "Обсуждения", тип меняется в шторке
     setType(t, false);
     renderMedia();
     if (edit) go("v-create"); else { const c = cur(); if (c !== "v-create" && c !== "v-auth") cr.prev = TABS.includes(c) ? c : "v-feed"; hist = []; go("v-create", false); }
@@ -516,6 +538,11 @@
       if (val("valid")) meta.push("Действует до " + fmtDT(val("valid"), false));
     }
     if ((t === "lost" || t === "found") && val("when")) meta.push("Когда: " + fmtDT(val("when")));
+    if (t === "job") {
+      L.length = 0; L.push((val("kind") === "seek" ? "Ищу работу: " : "Вакансия: ") + (name || ""));
+      if (val("pay") && String(val("pay")).trim()) meta.push("Оплата: " + String(val("pay")).trim());
+      if (val("sched") && String(val("sched")).trim()) meta.push("График: " + String(val("sched")).trim());
+    }
     if (t === "ad") { const pr = val("price"); if (pr && pr !== "none") meta.push("Цена: " + (priceTx(pr) || "бесплатно")); const u = untilTx(val("until")); if (u) meta.push("Актуально " + u); }
     if (meta.length) L.push(meta.join(" · "));
     if ((t === "lost" || t === "found") && val("signs") && String(val("signs")).trim()) L.push("Приметы: " + String(val("signs")).trim());
@@ -593,7 +620,7 @@
       cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
       // точное место встречи — первым сообщением в чат участников (его видят только участники)
       if (privPlace && p.event && p.event.chat_id) {
-        const txt = "📍 Точное место встречи: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
+        const txt = "📍 Точное место события: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
         api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
       }
       cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = [];
@@ -601,7 +628,7 @@
       Obs.track("post_created", { category: p.category, count: p.media.length }); usefulAction("post");
       const waits = p.status === "draft" || p.media.some((m) => m.state && m.state !== "approved");
       toast(waits ? "⏳ Отправлено. Видео обрабатывается и проверяется — опубликуем, когда все файлы пройдут проверку" : "✓ Опубликовано");
-      feedCat = "all"; $("cats").innerHTML = chipsHtml("all"); wide = null; feedDirty = true;
+      feedCat = "all"; renderModeBar(); wide = null; feedDirty = true;
       if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
       if (mapReady) loadMapPosts(true);
       // после публикации открываем саму публикацию

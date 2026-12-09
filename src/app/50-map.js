@@ -387,15 +387,14 @@
     return { closed, ended, done: closed || ended };
   }
   // подписи кнопок и статусов по категориям (таблица 27.3)
+  // v16: четыре раздела; старые категории ведут себя как "Обсуждение"
+  const PC_TALK = { go: "Обсудить", done: () => "Обсуждение закрыто", close: "Закрыть обсуждение" };
   const PC_CFG = {
-    incident: { go: "Подробнее", done: (s) => (s.closed ? "Устранено" : "Истекло"), close: "Отметить устраненным" },
-    meetup: { go: "Присоединиться", done: () => "Встреча завершена" },
+    talk: PC_TALK, incident: PC_TALK, lost: PC_TALK, found: PC_TALK, ad: PC_TALK,
+    meetup: { go: "Присоединиться", done: () => "Событие завершено" },
     event: { go: "Подробнее", done: () => "Событие прошло" },
     deal: { go: "Посмотреть акцию", done: () => "Акция завершена", close: "Завершить акцию" },
-    lost: { go: "Есть информация", done: () => "Предмет найден", close: "Предмет найден", st: ["В поиске", "Найдено"] },
-    found: { go: "Откликнуться", done: () => "Возвращено", close: "Вернули владельцу", st: ["Ищем владельца", "Возвращено"] },
-    ad: { go: "Подробнее", done: () => "Неактуально", close: "Завершить", st: ["Актуально", "Завершено"] },
-    talk: { go: "Обсудить", done: () => "Обсуждение закрыто", close: "Закрыть обсуждение" }
+    job: { go: "Откликнуться", done: () => "Вакансия закрыта", close: "Закрыть вакансию", st: ["Актуально", "Закрыто"] }
   };
   const pcLine = (ic, html, cls = "") => `<span class="pc-line ${cls}">${PC_IC[ic]}<span>${html}</span></span>`;
   const rub = (n) => Number(n).toLocaleString("ru-RU") + " ₸";
@@ -433,12 +432,12 @@
     if (st.done) main = `<button type="button" class="btn pc-done" disabled>${cfg.done(st)}</button>`;
     else if (k === "meetup" && e) {
       const host = mine || (user && (e.host_id === user.id || e.cohost_id === user.id));
-      main = host ? `<button type="button" class="btn btn-main" data-act="manage">Управлять встречей</button>`
+      main = host ? `<button type="button" class="btn btn-main" data-act="manage">Управлять событием</button>`
         : e.joined ? `<button type="button" class="btn btn-main" data-act="chat">Открыть чат</button>`
         : e.capacity && e.members >= e.capacity ? `<button type="button" class="btn pc-done" disabled>Нет свободных мест</button>`
         : `<button type="button" class="btn btn-main" data-act="join">Присоединиться</button>`;
     } else if (mine) main = `<button type="button" class="btn btn-main" data-act="open">Подробнее</button>`;
-    else if (k === "lost" || k === "found" || k === "talk") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
+    else if (PC_CFG[k] === PC_TALK || k === "job") main = `<button type="button" class="btn btn-main" data-act="comments">${cfg.go}</button>`;
     const side = `<button type="button" class="pc-2gis" data-act="route" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`
       + ((k === "event" || k === "deal" || k === "meetup") ? `<button type="button" class="pc-ib${p.saved ? " on" : ""}" data-act="save" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? PC_IC.saveOn : PC_IC.save}</button>` : `<button type="button" class="pc-ib" data-act="share" aria-label="Поделиться">${PC_IC.share}</button>`);
     // автор: изменить, добавить фото, закрыть; остальные — подтвердить или сообщить об устранении происшествия
@@ -447,7 +446,7 @@
       links.push(`<button type="button" data-act="edit">${PC_IC.edit}Изменить</button>`);
       if (!pcPhotos(p).length) links.push(`<button type="button" data-act="edit">${PC_IC.photo}Добавить фото</button>`);
       if (cfg.close && !(st.ended && !st.closed)) links.push(`<button type="button" data-act="close">${st.closed ? "Вернуть в актуальные" : cfg.close}</button>`);
-    } else if (k === "incident" && !st.done && user) {
+    } else if (p.is_sos && !st.done && user) {
       links.push(`<button type="button" data-act="confirm">${p.confirmed ? "✓ Вы подтвердили" : "Подтверждаю"} · ${p.confirms || 0}</button><button type="button" data-act="fixed">Уже устранено</button>`);
     }
     return `<div class="pc-acts">${main}${side}</div>${links.length ? `<div class="pc-links">${links.join("")}</div>` : ""}`;
