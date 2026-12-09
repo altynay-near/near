@@ -56,7 +56,7 @@
           : `<div class="empty mt-empty"><b>Активных событий нет</b>Вступите в событие или создайте свое — чат участников появится здесь<div class="row2 mt12"><button class="btn btn-ghost" id="mtFind">Найти событие</button><button class="btn btn-main" id="mtNew">Создать</button></div></div>`)
           + (old.length ? `<button class="mt-old" id="mtOld"><span class="mt-ic sm">${CH_IC.meeting}</span><span><b>Завершенные события</b><em>${old.length} ${plural(old.length, "чат", "чата", "чатов")}</em></span><i class="${meetOld ? "open" : ""}">›</i></button>${meetOld ? old.map((r) => meetRow(r.c, r.p)).join("") : ""}` : "");
         if ($("mtOld")) $("mtOld").onclick = () => { meetOld = !meetOld; renderChats(); };
-        if ($("mtFind")) $("mtFind").onclick = () => { feedCat = "meetup"; $("cats").innerHTML = chipsHtml("meetup"); hist = []; go("v-feed", false); loadFeed(); };
+        if ($("mtFind")) $("mtFind").onclick = () => { feedCat = "meetup"; renderModeBar(); hist = []; go("v-feed", false); loadFeed(); };
         if ($("mtNew")) $("mtNew").onclick = () => openCreate({ type: "meetup" });
         return;
       }
