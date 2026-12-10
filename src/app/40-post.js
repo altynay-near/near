@@ -3,6 +3,7 @@
      ===================================================== */
   let openPostId = null;
   async function openPost(id, focusComment) {
+    if (cur() !== "sv-post") pdSrc = VIEW_SRC[cur()] || "other";
     openPostId = id; go("sv-post");
     const p0 = cache.get(id);
     if (p0) renderDetail(p0); else $("pdBody").innerHTML = '<div class="spin"></div>';
