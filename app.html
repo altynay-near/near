@@ -482,9 +482,16 @@
   </div>
 </div>
 
+<div class="ss-back" id="ssBack" hidden></div>
+<div class="ss" id="statSheet" role="dialog" aria-modal="true" aria-labelledby="ssTitle" hidden>
+  <div class="ss-grab" aria-hidden="true"><i></i></div>
+  <div class="ss-head"><b id="ssTitle">Статистика публикации</b><button type="button" class="ss-x" id="ssClose" aria-label="Закрыть статистику">✕</button></div>
+  <div class="ss-body" id="stBody"></div>
+</div>
 <script src="js/config.min.js"></script>
 <script src="js/i18n.min.js"></script>
 <script src="js/data.min.js"></script>
 <script src="js/app.min.js"></script>
+<!-- v16.7: статистика публикации — окно снизу (быстрый просмотр / полностью), закрывается свайпом вниз -->
 </body>
 </html>
