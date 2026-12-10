@@ -38,7 +38,7 @@
     else if (!st.done && mine && p.category === "meetup") main = `<button type="button" class="btn btn-main" data-pd="manage">Управлять событием</button>`;
     // управление для автора: изменить и действие завершения своей категории
     const closeLbl = p.category === "incident" ? "Устранено" : cfg.close || "Неактуально";
-    const manage = mine ? `<div class="pd-sec"><div class="pd-st">Управление публикацией</div><div class="pd-own"><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
+    const manage = mine ? `<div class="pd-sec"><div class="pd-st">Управление публикацией</div><div class="pd-own"><button type="button" class="pd-stats" data-pd="stats"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Статистика · ${fmtViews(p.views || 0)}</button><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
     $("pdBody").innerHTML = `${hiddenNote}<article class="pd" data-post="${p.id}" style="--c:${col}">
       <div class="pd-au"><button type="button" class="pd-who" data-user="${p.user_id}">${ava(p.author, col)}<span><b translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><small>${timeAgo(p.created_at)}${mine ? " · Автор" : ""}${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}</small></span></button>
         <span class="pd-tags"><span class="pc-cat" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}${p.is_sos ? "SOS" : c.n}</span>${status}</span></div>
@@ -82,6 +82,7 @@
       const a = b.dataset.pd;
       if (a === "share") return sharePost(p);
       if (a === "tocm" || a === "write") { $("pdCm").scrollIntoView({ block: "start", behavior: "smooth" }); setTimeout(() => $("pdCmIn").focus(), 350); return; }
+      if (a === "stats") return openStats(p.id);
       if (a === "edit") return openCreate({ edit: p });
       if (a === "close") { await toggleClosed(p); const np = await api.getPost(p.id).catch(() => cache.get(p.id)); if (np) { cache.set(np.id, np); renderDetail(np); } return; }
       if (a === "join") { await doJoin(p.id); const np = cache.get(p.id); if (np) renderDetail(np); return; }
@@ -118,7 +119,7 @@
       $("shLink").onclick = () => { closeSheet(); sharePost(p, true); };
       $("shFriend").onclick = async () => {
         const f = await pickFriend("Отправить другу"); if (!f) return;
-        try { const cid = await api.dmOpen(f.id); await api.chatSendMedia(cid, { kind: "post", post: p.id, key: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) }); toast("✓ Отправлено @" + (f.nickname || f.name)); refreshChatBadge(); }
+        try { const cid = await api.dmOpen(f.id); await api.chatSendMedia(cid, { kind: "post", post: p.id, key: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) }); toast("✓ Отправлено @" + (f.nickname || f.name)); refreshChatBadge(); p.shares = (p.shares || 0) + 1; const cp = cache.get(p.id); if (cp && cp !== p) cp.shares = p.shares; patchCard(cp || p); }
         catch (e) { toast(e.message); }
       };
       return;

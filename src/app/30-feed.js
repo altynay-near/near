@@ -307,11 +307,12 @@
       ${meetBar(p)}`}
       <div class="acts4"><button class="ab4 lk${p.liked ? " on" : ""}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится, ${p.likes}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes}</b></button>
         <button class="ab4" data-cmt="${p.id}" aria-label="Комментарии, ${p.comments}">${IC.cmt}<b>${p.comments}</b></button>
-        <button class="ab4 sh" data-share="${p.id}" aria-label="Поделиться">${IC.share}</button>
-        <span class="ab4 vw" aria-label="Просмотры, ${p.views || 0}">${IC.eye}<b>${fmtViews(p.views || 0)}</b></span>
+        <button class="ab4 sh" data-share="${p.id}" aria-label="Отправить, уже отправили: ${p.shares || 0}">${IC.share}<b>${p.shares || 0}</b></button>
+        ${user && user.id === p.user_id ? `<button type="button" class="ab4 vw" data-stats="${p.id}" aria-label="Статистика публикации, просмотров: ${p.views || 0}">${IC.eye}<b>${fmtViews(p.views || 0)}</b></button>` : `<span class="ab4 vw" aria-label="Просмотры, ${p.views || 0}">${IC.eye}<b>${fmtViews(p.views || 0)}</b></span>`}
         ${CMP_CATS.has(p.category) ? "" : catAction(p)}
-        <button class="ab4 sv${p.saved ? " on" : ""}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? IC.saveOn : IC.save}</button></div>
+        <button class="ab4 sv${p.saved ? " on" : ""}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Сохранено" : "Сохранить"}">${p.saved ? IC.saveOn : IC.save}<b>${p.saves || 0}</b></button></div>
       </div>
+      ${user && user.id === p.user_id ? `<button type="button" class="own-stats" data-stats="${p.id}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 20V12M12 20V5M19 20v-9"/></svg>Посмотреть статистику<span aria-hidden="true">›</span></button>` : ""}
     </article>`;
   }
   // обновление счетчиков без перерисовки (галерея и видео не сбрасываются)
@@ -319,7 +320,8 @@
     qa(`.post[data-post="${p.id}"]`).forEach((el) => {
       const lk = el.querySelector("[data-like]"); if (lk) { lk.classList.toggle("on", p.liked); lk.setAttribute("aria-pressed", p.liked); lk.innerHTML = (p.liked ? IC.heartOn : IC.heart) + `<b>${p.likes}</b>`; }
       const cm = el.querySelector(".ab4[data-cmt]"); if (cm) cm.innerHTML = IC.cmt + `<b>${p.comments}</b>`;
-      const sv = el.querySelector("[data-save]"); if (sv) { sv.classList.toggle("on", p.saved); sv.setAttribute("aria-pressed", p.saved); sv.setAttribute("aria-label", p.saved ? "Сохранено" : "Сохранить"); sv.innerHTML = p.saved ? IC.saveOn : IC.save; }
+      const sv = el.querySelector("[data-save]"); if (sv) { sv.classList.toggle("on", p.saved); sv.setAttribute("aria-pressed", p.saved); sv.setAttribute("aria-label", p.saved ? "Сохранено" : "Сохранить"); sv.innerHTML = (p.saved ? IC.saveOn : IC.save) + `<b>${p.saves || 0}</b>`; }
+      const shb = el.querySelector("[data-share]"); if (shb && shb.classList.contains("ab4")) shb.innerHTML = IC.share + `<b>${p.shares || 0}</b>`;
       const mb = el.querySelector(".meet-bar"); if (mb && p.event) mb.outerHTML = meetBar(p);
       const cmb = el.querySelector(".ck"); if (cmb && CMP_CATS.has(p.category) && !p.is_sos) cmb.outerHTML = cmpBody(p);
       const cf = el.querySelector(".gal-conf"); if (cf) cf.innerHTML = confirmPill(p);
@@ -817,9 +819,9 @@
   async function doSave(id) {
     if (!requireAuth("Войдите, чтобы сохранять публикации", { t: "save", a: id })) return;
     const p = cache.get(id); if (!p) return;
-    p.saved = !p.saved; patchCard(p);
-    try { p.saved = await api.toggleSave(id); patchCard(p); toast(p.saved ? "🔖 Сохранено в профиль" : "Убрано из сохраненного"); if (cur() === "v-prof" && profTab === "saved") loadProfList(); }
-    catch (e) { p.saved = !p.saved; patchCard(p); toast("Не удалось: " + e.message); }
+    p.saved = !p.saved; p.saves = Math.max(0, (p.saves || 0) + (p.saved ? 1 : -1)); patchCard(p);
+    try { const was = p.saved; p.saved = await api.toggleSave(id); if (p.saved !== was) p.saves = Math.max(0, (p.saves || 0) + (p.saved ? 1 : -1)); patchCard(p); toast(p.saved ? "🔖 Сохранено в профиль" : "Убрано из сохраненного"); if (cur() === "v-prof" && profTab === "saved") loadProfList(); }
+    catch (e) { p.saved = !p.saved; p.saves = Math.max(0, (p.saves || 0) + (p.saved ? 1 : -1)); patchCard(p); toast("Не удалось: " + e.message); }
   }
   async function doJoin(id) {
     if (!requireAuth("Войдите, чтобы участвовать", { t: "join", a: id })) return;
@@ -846,6 +848,7 @@
     if (t.closest("[data-appeal-media]") && p) return appealSheet("post", p.id);
     if ((b = t.closest("[data-mretry]"))) { api.mediaRetry(b.dataset.mretry).then(() => toast("Повторяем обработку")).catch((er) => toast(er.message)); return; }
     if ((b = t.closest("[data-onmap]"))) return showOnMap(b.dataset.onmap);
+    if ((b = t.closest("[data-stats]"))) return openStats(b.dataset.stats);
     if ((b = t.closest("[data-openpost]"))) return openPost(b.dataset.openpost);
     if ((b = t.closest("[data-cmt]"))) return openComments(b.dataset.cmt);
     if ((b = t.closest("[data-share]"))) { const q = cache.get(b.dataset.share); return q && sharePost(q); }
