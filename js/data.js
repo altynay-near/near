@@ -818,7 +818,7 @@
         return list.sort(byNewest).slice(0, limit).map(shape);
       },
       // лента порциями: sort = new (курсор {ts, id}), near (курсор {d, id}), top (курсор {o})
-      async postSeen() { return 0; },
+      async postSeen(items) { window.__seenLog = (window.__seenLog || []).concat(items || []); return (items || []).length; },
       async confirmPost(id, on) {
         const u = need(), p = db.posts.find((x) => x.id === id); if (!p) throw new Error("Публикация не найдена");
         if (p.user_id === u.id) throw new Error("Свою публикацию подтверждать не нужно");
@@ -1590,7 +1590,17 @@
       // FEED-01: лента — серверная геовыборка (PostGIS), курсор {ts, id}, до 12 записей на страницу
       // v15.1: просмотры — карточки, которые человек видел на экране (один раз в день)
       async confirmPost(id, on) { need(); const { data, error } = await sb.rpc("post_confirm", { p_post: id, p_on: !!on }); if (error) fail(error); return data; },
-      async postSeen(ids) { if (!ids || !ids.length) return 0; const { data, error } = await sb.rpc("post_seen", { p_ids: ids.slice(0, 30) }); if (error) return 0; return data || 0; },
+      // v16.6: прямой запрос с keepalive, чтобы пачка ушла и при закрытии страницы; ошибка — пачка остается в очереди
+      async postSeen(items, opt) {
+        if (!items || !items.length) return 0;
+        let vid = null; try { vid = localStorage.getItem("near_vid"); if (!vid) { vid = crypto.randomUUID(); localStorage.setItem("near_vid", vid); } } catch (e) {}
+        let tok = CFG.SUPABASE_ANON_KEY; try { const { data } = await sb.auth.getSession(); if (data && data.session) tok = data.session.access_token; } catch (e) {}
+        const r = await fetch(`${CFG.SUPABASE_URL}/rest/v1/rpc/post_seen_v2`, { method: "POST", keepalive: !!(opt && opt.keepalive),
+          headers: { apikey: CFG.SUPABASE_ANON_KEY, Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_items: items.slice(0, 30).map((x) => ({ id: x.id, src: x.src })), p_visitor: vid }) });
+        if (!r.ok) throw new Error("views " + r.status);
+        return r.json();
+      },
       async feedPage({ lat, lng, radius, category, limit = 12, before, after, sort = "new", period, friends, signal } = {}) {
         const cats = category ? (Array.isArray(category) ? category : [category]) : null;
         const base = { p_lat: lat, p_lng: lng, p_radius: Math.round(radius), p_cats: cats };

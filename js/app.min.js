@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.5";
+  const APP_VERSION = "16.6";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -1329,18 +1329,65 @@ const CFG = window.NEAR_CONFIG || {};
 
   /* ---------- видео: плеер (35-player.js) управляет запуском, жестами и декодерами ---------- */
   function wireMedia(root) { lazyMedia(root); Player.scan(root); watchViews(root); }
-  // v15.1: просмотр засчитывается, если карточка была на экране хотя бы наполовину 1 секунду
-  const seenIds = new Set(), seenQ = new Set(); let viewT = null, viewIO = null;
+  /* ---------- v16.6: подсчет просмотров (NEAR Insights, шаг 1) ----------
+     * засчитываем, когда на экране видно не меньше половины min(высота поста, высота экрана)
+       непрерывно 1 секунду; при скрытой вкладке или свернутом приложении таймер стоит
+     * источник — экран, где человек увидел пост впервые (лента, карта, профиль, поиск)
+     * очередь хранится на устройстве и отправляется пачками: через 2,5 с тишины, но не реже
+       раза в 10 с, сразу при 30 постах и при уходе со страницы; повтор не создает дублей на сервере */
+  const VIEW_SRC = { "v-feed": "feed", "v-map": "map", "v-prof": "profile", "sv-user": "profile", "sv-search": "search", "v-disc": "search", "sv-find": "search", "sv-deals": "search", "sv-events": "search", "sv-lost": "search", "sv-radar": "search" };
+  let pdSrc = "other";  // откуда открыли экран публикации (ставит openPost)
+  const viewSrcOf = (el) => { const v = (el.closest(".view") || {}).id; return v === "sv-post" ? pdSrc : VIEW_SRC[v] || "other"; };
+  const seenIds = new Set(), qualified = new Map(); let viewIO = null;
+  const VQ_KEY = "near_vq", VQ_MAX = 200;
+  let vq = []; try { vq = JSON.parse(localStorage.getItem(VQ_KEY) || "[]").filter((x) => x && x.id).slice(-VQ_MAX); } catch (e) { vq = []; }
+  const vqSave = () => { try { localStorage.setItem(VQ_KEY, JSON.stringify(vq.slice(-VQ_MAX))); } catch (e) {} };
+  let vqDebounce = null, vqFirst = 0, vqBusy = false;
+  function vqAdd(id, src) {
+    if (vq.some((x) => x.id === id)) return;
+    vq.push({ id, src }); if (vq.length > VQ_MAX) vq = vq.slice(-VQ_MAX); vqSave();
+    if (!vqFirst) vqFirst = Date.now();
+    clearTimeout(vqDebounce);
+    if (vq.length >= 30) return flushSeen();
+    vqDebounce = setTimeout(flushSeen, Math.max(0, Math.min(2500, vqFirst + 10000 - Date.now())));
+  }
+  async function flushSeen(keepalive) {
+    clearTimeout(vqDebounce); vqDebounce = null;
+    if (!vq.length || !api.postSeen || (vqBusy && !keepalive)) return;
+    const batch = vq.slice(0, 30); vqBusy = true;
+    try {
+      await api.postSeen(batch, { keepalive: !!keepalive });
+      const sent = new Set(batch.map((x) => x.id)); vq = vq.filter((x) => !sent.has(x.id)); vqSave();
+      vqFirst = vq.length ? Date.now() : 0;
+      if (vq.length) vqDebounce = setTimeout(flushSeen, 1000);
+    } catch (e) { vqDebounce = setTimeout(flushSeen, 15000); }   // нет сети: попробуем позже, очередь сохранена
+    finally { vqBusy = false; }
+  }
+  function viewTimer(el) {
+    if (el._vt || document.hidden) return;
+    el._vt = setTimeout(() => {
+      el._vt = null; const id = el.dataset.post;
+      if (!qualified.has(el) || seenIds.has(id)) return;
+      seenIds.add(id); qualified.delete(el); viewIO.unobserve(el); vqAdd(id, viewSrcOf(el));
+    }, 1000);
+  }
   function watchViews(root) {
     if (!("IntersectionObserver" in window)) return;
     if (!viewIO) viewIO = new IntersectionObserver((ents) => ents.forEach((en) => {
-      const el = en.target, id = el.dataset.post;
-      if (en.isIntersecting) { el._vt = setTimeout(() => { viewIO.unobserve(el); if (seenIds.has(id)) return; seenIds.add(id); seenQ.add(id); clearTimeout(viewT); viewT = setTimeout(flushSeen, 2500); }, 1000); }
-      else clearTimeout(el._vt);
-    }), { threshold: 0.5 });
-    qa(".post[data-post]", root).forEach((el) => { if (!seenIds.has(el.dataset.post)) viewIO.observe(el); });
+      const el = en.target, vh = (en.rootBounds && en.rootBounds.height) || innerHeight;
+      const ok = en.isIntersecting && en.intersectionRect.height >= 0.5 * Math.min(en.boundingClientRect.height, vh);
+      if (ok) { qualified.set(el, 1); viewTimer(el); }
+      else { qualified.delete(el); clearTimeout(el._vt); el._vt = null; }
+    }), { threshold: Array.from({ length: 21 }, (_, i) => i / 20) });
+    qa(".post[data-post], .pd[data-post]", root).forEach((el) => { if (!seenIds.has(el.dataset.post)) viewIO.observe(el); });
   }
-  function flushSeen() { const ids = [...seenQ]; seenQ.clear(); if (ids.length && api.postSeen) api.postSeen(ids).catch(() => {}); }
+  // свернули приложение — таймеры стоят и очередь уходит; вернулись — продолжаем для видимых постов
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { qualified.forEach((_, el) => { clearTimeout(el._vt); el._vt = null; }); flushSeen(true); }
+    else qualified.forEach((_, el) => { if (el.isConnected) viewTimer(el); else qualified.delete(el); });
+  });
+  window.addEventListener("pagehide", () => flushSeen(true));
+  if (vq.length) setTimeout(flushSeen, 3000);   // хвост очереди с прошлого раза
   // счетчик галереи при свайпе
   document.addEventListener("scroll", (e) => {
     const t = e.target; if (!t.classList || !t.classList.contains("gal-track")) return;
@@ -1975,6 +2022,7 @@ const CFG = window.NEAR_CONFIG || {};
      ===================================================== */
   let openPostId = null;
   async function openPost(id, focusComment) {
+    if (cur() !== "sv-post") pdSrc = VIEW_SRC[cur()] || "other";
     openPostId = id; go("sv-post");
     const p0 = cache.get(id);
     if (p0) renderDetail(p0); else $("pdBody").innerHTML = '<div class="spin"></div>';
