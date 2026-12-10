@@ -461,6 +461,7 @@
         confirmed: !!u && (db.confirms || []).some((x) => x.post_id === p.id && x.user_id === u.id),
         liked: !!u && db.likes.some((l) => l.post_id === p.id && l.user_id === u.id),
         saved: !!u && db.saved.some((l) => l.post_id === p.id && l.user_id === u.id),
+        saves: db.saved.filter((l) => l.post_id === p.id).length, shares: (db.chatMsgs || []).filter((m) => m.ref_post === p.id).length,
         event: ev ? {
           starts_at: ev.starts_at, capacity: ev.capacity,
           members: db.members.filter((m) => m.post_id === p.id && (m.status || "going") === "going").length,
@@ -819,6 +820,17 @@
       },
       // лента порциями: sort = new (курсор {ts, id}), near (курсор {d, id}), top (курсор {o})
       async postSeen(items) { window.__seenLog = (window.__seenLog || []).concat(items || []); return (items || []).length; },
+      async postInsights(id, days) {
+        const u = need(), p = db.posts.find((x) => x.id === id); if (!p) throw new Error("Публикация не найдена");
+        if (p.user_id !== u.id) throw new Error("Статистика доступна только автору");
+        const d = Math.min(Math.max(days || 7, 1), 30), total = p.views || 0, since = Date.now() - (d - 1) * 864e5;
+        const seed = [...id].reduce((a, ch) => a + ch.charCodeAt(0), 0), series = [];
+        for (let i = 0; i < d; i++) { const day = new Date(since + i * 864e5); series.push({ day: day.toISOString().slice(0, 10), views: Math.round((total / d) * (0.4 + ((seed * (i + 3)) % 13) / 10)) }); }
+        const views = series.reduce((a, x) => a + x.views, 0), cnt = (arr) => arr.filter((x) => x.post_id === id && new Date(x.created_at) >= since).length;
+        return { days: d, category: p.category, joins: ["meetup", "event"].includes(p.category) ? db.members.filter((m) => m.post_id === id && m.user_id !== u.id).length : null, views, reach: Math.round(views * 0.74), likes: cnt(db.likes), comments: cnt(db.comments), saves: cnt(db.saved), shares: 0,
+          total: { views: total, reach: Math.round(total * 0.74) }, series,
+          sources: { feed: Math.round(views * 0.68), map: Math.round(views * 0.18), profile: Math.round(views * 0.09), search: views - Math.round(views * 0.68) - Math.round(views * 0.18) - Math.round(views * 0.09), other: 0 } };
+      },
       async confirmPost(id, on) {
         const u = need(), p = db.posts.find((x) => x.id === id); if (!p) throw new Error("Публикация не найдена");
         if (p.user_id === u.id) throw new Error("Свою публикацию подтверждать не нужно");
@@ -1236,7 +1248,7 @@
     const BUCKET = "post-media";
     const POST_SELECT = "id,user_id,category,text,lat,lng,status,created_at,updated_at,is_sos,exact,expires_at,resolved_at," +
       "author:profiles!posts_user_id_fkey(id,name,nickname,avatar_url,verified),post_media!post_media_post_id_fkey(id,url,type,position,mod_status,state,error,bucket,thumb_url,poster_url,w,h,duration,edit,sensitive)," +
-      "likes!likes_post_id_fkey(count),comments!comments_post_id_fkey(count),post_stats!post_stats_post_id_fkey(views,confirms)," +
+      "likes!likes_post_id_fkey(count),comments!comments_post_id_fkey(count),post_stats!post_stats_post_id_fkey(views,confirms,saves,shares)," +
       "events!events_post_id_fkey(starts_at,ends_at,capacity,meet_cat,host_id,cohost_id,status,chat_id),event_members!event_members_post_id_fkey(count)";
     const one = (x) => (Array.isArray(x) ? x[0] : x) || null;
     const cnt = (x) => (Array.isArray(x) && x[0] ? x[0].count : 0);
@@ -1290,7 +1302,7 @@
           created_at: r.created_at, updated_at: r.updated_at, is_sos: !!r.is_sos, exact: !!r.exact, expires_at: r.expires_at || null, resolved_at: r.resolved_at || null,
           author: one(r.author) || { id: r.user_id, name: "Пользователь", avatar_url: null },
           media: (r.post_media || []).sort((a, b) => (a.position || 0) - (b.position || 0)).map((m) => ({ id: m.id, state: m.state || "approved", error: m.error || null, edit: m.edit || null, url: m.url, type: m.type, mod_status: m.mod_status || "ok", sensitive: !!m.sensitive, thumb: m.thumb_url || null, poster: m.poster_url || null, w: m.w || null, h: m.h || null, duration: m.duration || null })),
-          likes: cnt(r.likes), comments: cnt(r.comments), views: (one(r.post_stats) || {}).views || 0, confirms: (one(r.post_stats) || {}).confirms || 0, confirmed: confirmed.has(r.id), liked: liked.has(r.id), saved: saved.has(r.id),
+          likes: cnt(r.likes), comments: cnt(r.comments), views: (one(r.post_stats) || {}).views || 0, confirms: (one(r.post_stats) || {}).confirms || 0, saves: (one(r.post_stats) || {}).saves || 0, shares: (one(r.post_stats) || {}).shares || 0, confirmed: confirmed.has(r.id), liked: liked.has(r.id), saved: saved.has(r.id),
           event: ev ? { starts_at: ev.starts_at, capacity: ev.capacity, members: cnt(r.event_members), joined: joined.has(r.id), meet_cat: ev.meet_cat || null, ends_at: ev.ends_at || null,
             host_id: ev.host_id || r.user_id, cohost_id: ev.cohost_id || null, status: ev.status || "scheduled", chat_id: ev.chat_id || null } : null
         };
@@ -1590,6 +1602,7 @@
       // FEED-01: лента — серверная геовыборка (PostGIS), курсор {ts, id}, до 12 записей на страницу
       // v15.1: просмотры — карточки, которые человек видел на экране (один раз в день)
       async confirmPost(id, on) { need(); const { data, error } = await sb.rpc("post_confirm", { p_post: id, p_on: !!on }); if (error) fail(error); return data; },
+      async postInsights(id, days) { const { data, error } = await sb.rpc("post_insights", { p_post: id, p_days: days || 7 }); if (error) throw new Error(error.message); return data; },
       // v16.6: прямой запрос с keepalive, чтобы пачка ушла и при закрытии страницы; ошибка — пачка остается в очереди
       async postSeen(items, opt) {
         if (!items || !items.length) return 0;
