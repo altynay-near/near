@@ -2015,3 +2015,20 @@ html[data-theme="light"] .map-zoom{background:var(--surf)}
 .fc-n{font-size:11.5px;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.1px}
 @media (max-width:370px){.fc-n{font-size:11px}.fc{padding:4px 1px;gap:2px}.fc-ic svg{width:15px;height:15px}}
 @media (max-width:340px){.fc-ic{display:block}}
+/* v16.4: шторка свернута — только заголовок */
+.map-sheet.min{max-height:54px}
+.map-sheet.min .ms-cards{display:none}
+.map-sheet.min .ms-all{transform:rotate(-90deg)}
+#v-map.sheet-min .map-fab{bottom:calc(84px + 66px + env(safe-area-inset-bottom))}
+.map-fab{transition:bottom .28s cubic-bezier(.2,.8,.2,1)}
+/* иконки кнопок карты (вместо эмодзи) */
+.map-fab>button{display:grid;place-items:center;color:var(--text)}
+.map-fab>button svg{display:block}
+.map-fab #mapHeat.on{color:#fff}
+/* карточки: в Safari картинка не растягивалась — задаем размеры явно */
+.nc{align-items:stretch}
+.nc-im{display:block;position:relative;width:100%;align-self:stretch;flex-shrink:0}
+.nc-im img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.nc-ic{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.nc-t,.nc-s,.nc-d{display:block;width:100%;box-sizing:border-box}
+.nc-t{display:-webkit-box}
