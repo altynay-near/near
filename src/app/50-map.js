@@ -297,14 +297,23 @@
     $("msCards").innerHTML = n ? near.map(nearCard).join("") : '<div class="ms-empty">Здесь пока тихо. Отдалите карту или опубликуйте первым.</div>';
     $("msList").innerHTML = n ? list.map(sheetRow).join("") : '<div class="ms-empty">В этой части города сейчас ничего не происходит. Отдалите карту или опубликуйте первым.</div>';
   }
-  function setSheet(open) { msOpen = open; $("mapSheet").classList.toggle("open", open); $("msHead").setAttribute("aria-expanded", open); $("v-map").classList.toggle("sheet-open", open); if (open) $("msList").scrollTop = 0; }
-  $("msHead").onclick = () => setSheet(!msOpen);
+  // v16.4: три положения шторки — свернута (только заголовок), карточки, полный список
+  let msState = "cards";
+  function setSheetState(st) {
+    msState = st; msOpen = st === "open";
+    const sh = $("mapSheet"); sh.classList.toggle("open", st === "open"); sh.classList.toggle("min", st === "min");
+    $("msHead").setAttribute("aria-expanded", st === "open");
+    $("v-map").classList.toggle("sheet-open", st === "open"); $("v-map").classList.toggle("sheet-min", st === "min");
+    if (st === "open") $("msList").scrollTop = 0;
+  }
+  function setSheet(open) { setSheetState(open ? "open" : msState === "min" ? "min" : "cards"); }
+  $("msHead").onclick = () => setSheetState(msState === "min" ? "cards" : msState === "cards" ? "open" : "cards");
   $("msCards").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; const p = cache.get(b.dataset.post); if (p && mapReady) focusPost(p); };
   $("msList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; const p = cache.get(b.dataset.post); setSheet(false); if (p && mapReady) focusPost(p); };
   // свайп по шторке: вверх — открыть, вниз — закрыть
   (() => { let y0 = null; const h = $("mapSheet");
     h.addEventListener("touchstart", (e) => { if (e.target.closest(".ms-list") && msOpen && $("msList").scrollTop > 0) return; y0 = e.touches[0].clientY; }, { passive: true });
-    h.addEventListener("touchend", (e) => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy < -40) setSheet(true); else if (dy > 40) setSheet(false); });
+    h.addEventListener("touchend", (e) => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy < -40) setSheetState(msState === "min" ? "cards" : "open"); else if (dy > 40) setSheetState(msState === "open" ? "cards" : "min"); });
   })();
   const isHot = (p) => p.is_sos || (p.category === "incident" && Date.now() - new Date(p.created_at) < 3 * 3600e3) || (p.likes || 0) + (p.comments || 0) * 2 >= 4;
   // v15: фильтры "Все / Друзья / Горячее / период" убраны — на карте все публикации; радиус меняется в шапке
