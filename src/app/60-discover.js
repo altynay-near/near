@@ -76,6 +76,7 @@
   }
   $("eventsList").onclick = (e) => {
     let b;
+    if ((b = e.target.closest("[data-mymeet]"))) return meetingSheet(b.dataset.mymeet);
     if ((b = e.target.closest("[data-join]"))) return doJoin(b.dataset.join);
     if ((b = e.target.closest("[data-cal]"))) return addToCalendar(cache.get(b.dataset.cal));
     if ((b = e.target.closest("[data-share]"))) { const q = cache.get(b.dataset.share); return q && sharePost(q); }

@@ -1,5 +1,5 @@
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.9.1";
+  const APP_VERSION = "16.9.2";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -143,7 +143,7 @@ const CFG = window.NEAR_CONFIG || {};
     document.body.classList.toggle("picking", id === "sv-pick"); document.body.classList.toggle("creating", id === "v-create"); document.body.classList.toggle("in-post", id === "sv-post"); document.body.classList.toggle("in-conv", id === "sv-conv");
     // чат открыт на экране переписки или во вкладке "Общий чат" — иначе отписываемся
     if (id !== "sv-conv" && !(id === "v-chats" && chTab === "general")) { convId = null; Conv.unsub(); stopRec(true); }
-    document.body.classList.toggle("in-chats", id === "v-chats"); document.body.classList.toggle("in-notif", id === "sv-notif");
+    document.body.classList.toggle("in-chats", id === "v-chats"); document.body.classList.toggle("in-notif", id === "sv-notif"); document.body.classList.toggle("in-prof", id === "v-prof");
     const tab = TABS.includes(id) ? id : null;
     if (tab) qa(".tb,.tb-plus").forEach((x) => x.classList.toggle("on", x.dataset.v === tab));
     onEnter(id);

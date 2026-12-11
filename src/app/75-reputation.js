@@ -29,8 +29,29 @@
       <p class="dim" style="font-size:12.5px;margin-top:8px">Неподтвержденные жалобы, мало лайков или отсутствие активности балл не снижают. Учитываются только решения модераторов. Начальные веса уточняются по итогам пилота.</p>
       ${mine && r.components ? `<p class="dim" style="font-size:12px;margin-top:6px">Ваши компоненты: отзывы ${r.components.V ?? "—"}, посещаемость ${r.components.A ?? "—"}, правила ${r.components.S ?? "—"}, активность ${r.components.U ?? "—"}, история ${r.components.H ?? "—"}</p>` : ""}`);
   }
+  // v16.9: компактная карточка репутации для профиля — подробности по нажатию
+  const REP_PILL = { high: "Высокая", good: "Хорошая", medium: "Средняя", low: "Низкая", new: "Новый участник" };
+  async function loadRepMini(box, uid, mine) {
+    if (!box) return;
+    let r; try { r = await api.reputation(uid); } catch (e) { box.innerHTML = ""; return; }
+    const pill = r.score == null ? REP_PILL.new : `${REP_PILL[r.level] || ""} · ${r.score}`;
+    const cell = (ic, v, t) => `<div><span class="rm-v">${ic}<b>${v}</b></span><small>${t}</small></div>`;
+    box.innerHTML = `<button type="button" class="rep-mini" id="repMini">
+      <span class="rm-h"><span class="rm-ic">${PV_IC.shield}</span><b>Репутация</b><span class="rm-pill">${pill}</span><i class="rm-chev">›</i></span>
+      <span class="rm-row">${cell(PV_IC.star, r.host_rating == null ? "—" : String(r.host_rating).replace(".", ","), "Организатор")}${cell(PV_IC.ppl, r.member_rating == null ? "—" : String(r.member_rating).replace(".", ","), "Участник")}${cell(PV_IC.heart, r.thanks || 0, "Благодарности")}</span></button>`;
+    $("repMini").onclick = () => { openSheet("Репутация", '<div id="repFull"><div class="spin"></div></div>'); loadRep($("repFull"), uid, mine); };
+  }
+  const PV_IC = {
+    shield: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+    star: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>',
+    ppl: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></svg>'
+  };
   async function openReviews(uid, title) {
-    go("sv-reviews"); $("rvSub").textContent = title || ""; const box = $("rvBody"); box.innerHTML = '<div class="spin"></div>';
+    go("sv-reviews"); $("rvSub").textContent = title || ""; fillReviews($("rvBody"), uid);
+  }
+  async function fillReviews(box, uid) {
+    if (!box) return; box.innerHTML = '<div class="spin"></div>';
     try {
       const list = await api.userReviews(uid);
       box.innerHTML = list.length ? list.map((r) => `<div class="rv-row"><div class="rv-h">${ava({ name: (r.reviewer && r.reviewer.nickname) || "?", avatar_url: r.reviewer && r.reviewer.avatar_url })}<div><b translate="no">@${esc((r.reviewer && r.reviewer.nickname) || "")}</b><small>${r.target_role === "host" ? "об организаторе" : "об участнике"} · ${timeAgo(r.created_at)}</small></div><span class="rv-s">${"★".repeat(r.rating)}<i>${"★".repeat(5 - r.rating)}</i></span></div>

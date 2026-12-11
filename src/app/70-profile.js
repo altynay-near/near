@@ -55,37 +55,40 @@
       return;
     }
     const cnt = (k) => (profCounts ? profCounts[k] : "…");
-    b.innerHTML = `<div class="ph">
-        ${coverHtml(user, true)}
-        <button class="ph-gear" id="pGear" aria-label="Настройки">⚙</button>
-        <div class="ph-ava ph-ava-c">${user.avatar_url ? `<img src="${esc(user.avatar_url)}" alt="">` : esc(initial(user.nickname || user.name))}</div>
-        <b class="ph-name" translate="no">@${esc(user.nickname || user.name)}${vBadge(user)}</b>
-        ${user.verified ? '<div class="vlabel">✓ Почта подтверждена</div>' : '<div class="vlabel warn">Почта не подтверждена</div>'}
-        <div class="ph-d">В NEAR с ${esc(dfmt(user.created_at || Date.now(), { month: "long", year: "numeric" }))}${user.district ? " · " + esc(user.district) : ""}</div>
-        ${user.bio ? `<div class="ph-bio">${esc(user.bio)}</div>` : ""}
-        ${instaBtn(user)}
-        ${followStats(user.id, { posts: cnt("posts") }, "pc")}
-        <div id="repBox">${repSkeleton()}</div>
-        <div class="ph-menu">
-          <button class="sec-row" id="pMeet"><span class="sec-i">📅</span><div><b>Мои события</b><small>участие и организация</small></div><span class="chev">›</span></button>
-          <button class="sec-row" id="pRev"><span class="sec-i">⭐</span><div><b>Отзывы</b><small>что пишут участники событий</small></div><span class="chev">›</span></button>
-          <button class="sec-row" id="pCom"><span class="sec-i">💬</span><div><b>Мои сообщества</b><small>городской и районный чаты</small></div><span class="chev">›</span></button>
-          <button class="sec-row" id="pSec"><span class="sec-i">🛡</span><div><b>Безопасность</b><small>сессия, вход, решения, апелляции</small></div><span class="chev">›</span></button>
-        </div>
-        <div class="ph-btns"><button id="pEdit">Редактировать профиль</button><button id="pShare">Поделиться</button></div>
-      </div>
+    if (profTab === "media") profTab = "posts";
+    const nick = user.nickname || user.name, IC2 = {
+      share: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
+      gear: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+      pin: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+      cal: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+      save: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+      com: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>'
+    };
+    // v16.9: профиль в одном понятном формате — шапка, цифры, действия, репутация, разделы, вкладки
+    b.innerHTML = `<div class="pv">
+      <div class="pv-top"><b translate="no">@${esc(nick)}</b><button type="button" class="pv-ib" id="pShareTop" aria-label="Поделиться профилем">${IC2.share}</button><button type="button" class="pv-ib" id="pGear" aria-label="Настройки">${IC2.gear}</button></div>
+      <div class="pv-hero"><button type="button" class="pv-ava" id="pAva" aria-label="Изменить фото">${user.avatar_url ? `<img src="${esc(user.avatar_url)}" alt="">` : esc(initial(nick))}</button>
+        <div class="pv-who"><b class="pv-name" translate="no">${esc(user.name || nick)}${vBadge(user)}</b><span class="pv-loc">${IC2.pin}${esc(user.district ? user.district + " район" : "Алматы")}</span><span class="pv-since">В NEAR с ${(() => { const d = new Date(user.created_at || Date.now()); return ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"][d.getMonth()] + " " + d.getFullYear(); })()}</span>${user.verified ? "" : '<button type="button" class="pv-warn" id="pVerify">Почта не подтверждена</button>'}</div></div>
+      ${user.bio ? `<p class="pv-bio" translate="no">${esc(user.bio)}</p>` : '<button type="button" class="pv-bio add" id="pBioAdd">+ Добавить пару слов о себе</button>'}
+      ${instaBtn(user)}
+      ${followStats(user.id, { posts: cnt("posts") }, "pc")}
+      <div class="pv-acts"><button type="button" class="pv-edit" id="pEdit">Редактировать профиль</button><button type="button" class="pv-sq" id="pShare" aria-label="Поделиться профилем">${IC2.share}</button></div>
+      <div id="repBox"><div class="rep-mini sk"></div></div>
+      <div class="pv-tiles"><button type="button" id="pMeet"><span style="color:#c79bff">${IC2.cal}</span><b>Мои встречи</b></button><button type="button" id="pSaved"><span style="color:#2bd47d">${IC2.save}</span><b>Сохраненное</b></button><button type="button" id="pCom"><span style="color:#5aa9ff">${IC2.com}</span><b>Сообщества</b></button></div>
       ${api.mode === "local" ? '<div class="demo-strip">🧪 Демо-режим: аккаунт и публикации хранятся только на этом устройстве</div>' : ""}
-      <div class="ptabs" id="pSeg"><button data-t="posts" class="${profTab === "posts" ? "on" : ""}">Посты</button><button data-t="media" class="${profTab === "media" ? "on" : ""}">Медиа</button><button data-t="saved" class="${profTab === "saved" ? "on" : ""}">🔒 Сохраненное</button></div>
-      <div id="pList"><div class="spin"></div></div>`;
-    $("pEdit").onclick = editProfile; $("pGear").onclick = () => go("sv-settings");
-    $("pSec").onclick = () => Shield.center(); $("pRev").onclick = () => openReviews(user.id, "@" + user.nickname);
+      <div class="pv-tabs" id="pSeg" role="tablist">${[["posts", "Публикации"], ["meets", "Встречи"], ["reviews", "Отзывы"]].map(([k, t]) => `<button type="button" role="tab" data-t="${k}" class="${profTab === k ? "on" : ""}" aria-selected="${profTab === k}">${t}</button>`).join("")}</div>
+      <div id="pList"><div class="spin"></div></div></div>`;
+    $("pEdit").onclick = () => editProfile(); $("pGear").onclick = () => go("sv-settings"); $("pAva").onclick = () => editProfile();
+    if ($("pBioAdd")) $("pBioAdd").onclick = () => editProfile();
+    if ($("pVerify")) $("pVerify").onclick = () => go("sv-settings");
     $("pMeet").onclick = () => myMeetings(); $("pCom").onclick = () => { hist = []; go("v-chats", false); };
-    loadRep($("repBox"), user.id, true);
-    $("pShare").onclick = async () => { const url = location.origin + location.pathname + "#user=" + user.id; try { if (navigator.share) { await navigator.share({ title: "NEAR", text: user.name + " в NEAR", url }); return; } } catch (e) { if (e.name === "AbortError") return; } try { await navigator.clipboard.writeText(url); toast("🔗 Ссылка на профиль скопирована"); } catch (e) { toast(url); } };
-    qa("#pSeg [data-t]").forEach((x) => (x.onclick = () => { profTab = x.dataset.t; qa("#pSeg button").forEach((y) => y.classList.toggle("on", y === x)); loadProfList(); }));
+    $("pSaved").onclick = () => { profTab = "saved"; qa("#pSeg button").forEach((y) => { y.classList.remove("on"); y.setAttribute("aria-selected", "false"); }); loadProfList(); $("pSeg").scrollIntoView({ block: "start", behavior: "smooth" }); };
+    loadRepMini($("repBox"), user.id, true);
+    const share = async () => { const url = location.origin + location.pathname + "#user=" + user.id; try { if (navigator.share) { await navigator.share({ title: "NEAR", text: (user.name || nick) + " в NEAR", url }); return; } } catch (e) { if (e.name === "AbortError") return; } try { await navigator.clipboard.writeText(url); toast("🔗 Ссылка на профиль скопирована"); } catch (e) { toast(url); } };
+    $("pShare").onclick = share; $("pShareTop").onclick = share;
+    qa("#pSeg [data-t]").forEach((x) => (x.onclick = () => { profTab = x.dataset.t; qa("#pSeg button").forEach((y) => { y.classList.toggle("on", y === x); y.setAttribute("aria-selected", y === x); }); loadProfList(); }));
     $("pList").onclick = (e) => { const g = e.target.closest("[data-gpost]"); if (g) return openPost(g.dataset.gpost); postClick(e); };
     api.stats().then((s) => { profCounts = s; const el = $("pcPosts"); if (el) el.textContent = s.posts; }).catch(() => {});
-    if ($("pCoverBtn")) $("pCoverBtn").onclick = (e) => { e.stopPropagation(); editProfile(true); };
     wireFollowStats(user.id, "pc");
     api.followState(user.id).then((st) => fillFollowStats(st, "pc")).catch(() => {});
     loadProfList();
@@ -93,16 +96,22 @@
   async function loadProfList() {
     const box = $("pList"); if (!box) return; box.innerHTML = '<div class="spin"></div>';
     const tab = profTab;
+    if (tab === "reviews") { fillReviews(box, user.id); return; }
     try {
-      const list = remember(tab === "saved" ? await api.savedPosts() : await api.myPosts());
+      let list = remember(tab === "saved" ? await api.savedPosts() : await api.myPosts());
       if (tab !== profTab) return;
+      if (tab === "meets") {
+        list = list.filter((p) => p.category === "meetup" || p.category === "event");
+        box.innerHTML = list.length ? list.map(card).join("") : '<div class="empty"><b>Встреч пока нет</b>Соберите людей на прогулку, игру или спорт рядом<br><button class="btn btn-main mt12" data-create="meetup">+ Создать встречу</button></div>';
+        wireMedia(box); return;
+      }
       if (tab === "media") {
         const withM = list.filter((p) => p.media.length);
         box.innerHTML = withM.length ? `<div class="mgrid">${withM.map((p) => { const m = p.media[0]; const src = m.thumb || m.poster || (m.type === "image" ? m.url : ""); return `<button class="mg" data-gpost="${p.id}" style="${src ? `background-image:url('${esc(src)}')` : "background:#000"}">${m.type === "video" ? `<span class="mg-v">▶${m.duration ? " " + fmtDur(m.duration) : ""}</span>` : ""}${p.media.length > 1 ? '<span class="mg-n">❐</span>' : ""}</button>`; }).join("")}</div>`
           : '<div class="empty"><b>Нет фото и видео</b>Публикации с медиа появятся здесь сеткой</div>';
         return;
       }
-      box.innerHTML = list.length ? list.map(card).join("") : `<div class="empty">${tab === "posts" ? '<b>Вы еще ничего не публиковали</b>Расскажите соседям, что происходит рядом<br><button class="btn btn-main mt12" data-create="talk">+ Опубликовать</button>' : "<b>Сохраненного пока нет</b>Нажмите 🔖 на публикации, чтобы сохранить. Это видите только вы"}</div>`;
+      box.innerHTML = (tab === "saved" ? '<div class="pv-saved">🔒 Сохраненное · видите только вы</div>' : "") + (list.length ? list.map(card).join("") : `<div class="empty">${tab === "posts" ? '<b>Вы еще ничего не публиковали</b>Расскажите соседям, что происходит рядом<br><button class="btn btn-main mt12" data-create="talk">+ Опубликовать</button>' : "<b>Сохраненного пока нет</b>Нажмите 🔖 на публикации, чтобы сохранить. Это видите только вы"}</div>`);
       wireMedia(box);
       if (profCounts) { profCounts[tab === "saved" ? "saved" : "posts"] = list.length; const el = $(tab === "saved" ? "pcSaved" : "pcPosts"); if (el) el.textContent = list.length; }
     } catch (e) { box.innerHTML = `<div class="empty"><b>Не удалось загрузить</b>${esc(e.message)}<br><button class="btn btn-main mt12" id="plRetry">Повторить</button></div>`; $("plRetry").onclick = loadProfList; }
@@ -410,28 +419,48 @@
   function renderUser(u) {
     // v15.2: подписки и друзья (друзья = взаимная подписка)
     $("uSub").textContent = "";
-    $("uBody").innerHTML = `<div class="up">${coverHtml(u, false)}<span class="ava-w big">${ava(u)}${isOnline(u) ? '<i class="on-dot"></i>' : ""}</span><b translate="no">@${esc(u.nickname || u.name)}${vBadge(u)}</b>${u.verified ? '<div class="vlabel">✓ Почта подтверждена</div>' : ""}${seenText(u) ? `<div class="seen${isOnline(u) ? " on" : ""}">${seenText(u)}</div>` : ""}${u.bio ? `<div class="ph-bio">${esc(u.bio)}</div>` : ""}<div class="d">${u.district ? "📍 " + esc(u.district) + " район · " : ""}в NEAR с ${dfmt(u.created_at || Date.now(), { day: "numeric", month: "long", year: "numeric" })}</div>
-      ${instaBtn(u)}</div>
-      ${followStats(u.id, { posts: u.posts, followers: u.followers, following_count: u.following_count, friends: u.friends }, "uc")}
+    const nk = u.nickname || u.name, since = (() => { const d = new Date(u.created_at || Date.now()); return ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"][d.getMonth()] + " " + d.getFullYear(); })();
+    const pin = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>';
+    $("uSub").textContent = "@" + nk;
+    // v16.9: чужой профиль в том же формате, что и свой
+    $("uBody").innerHTML = `<div class="pv pv-u">
+      <div class="pv-hero"><span class="pv-ava">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : esc(initial(nk))}${isOnline(u) ? '<i class="on-dot"></i>' : ""}</span>
+        <div class="pv-who"><b class="pv-name" translate="no">${esc(u.name || nk)}${vBadge(u)}</b><span class="pv-loc">${pin}${esc(u.district ? u.district + " район" : "Алматы")}</span><span class="pv-since">В NEAR с ${since}</span>${seenText(u) ? `<span class="pv-seen${isOnline(u) ? " on" : ""}">${seenText(u)}</span>` : ""}</div></div>
+      ${u.bio ? `<p class="pv-bio" translate="no">${esc(u.bio)}</p>` : ""}
+      ${instaBtn(u)}
       ${relLine(u)}
-      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="up-acts">${followBtn(u)}${u.following && u.followed_by ? '<button class="btn btn-ghost" id="uWrite">💬 Написать</button>' : '<button class="btn btn-ghost" id="uMsg">⭐ Отзывы</button>'}<button class="iconbtn" id="uMore">⋯</button></div>`}
-      <div id="uRep">${repSkeleton()}</div>
+      ${followStats(u.id, { posts: u.posts, followers: u.followers, following_count: u.following_count, friends: u.friends }, "uc")}
+      ${u.blocked ? `<div class="warn-banner red" style="margin:0 0 12px">🚫 Вы заблокировали этого пользователя<div class="wb-acts"><button id="uUnblock">Разблокировать</button></div></div>` : `<div class="pv-acts">${followBtn(u)}${u.following && u.followed_by ? '<button class="btn btn-ghost pv-2" id="uWrite">Написать</button>' : ""}<button type="button" class="pv-sq" id="uMore" aria-label="Еще">⋯</button></div>`}
+      <div id="uRep"><div class="rep-mini sk"></div></div>
       ${user && user.is_mod && user.id !== u.id ? `<button class="more" id="uBan">🛡 Открыть в NEAR Shield</button>` : ""}
-      <div class="lbl">Публикации</div><div id="uPosts"><div class="spin"></div></div>`;
+      <div class="pv-tabs" id="uSeg" role="tablist">${[["posts", "Публикации"], ["meets", "Встречи"], ["reviews", "Отзывы"]].map(([k, t], i) => `<button type="button" role="tab" data-ut="${k}" class="${i ? "" : "on"}" aria-selected="${!i}">${t}</button>`).join("")}</div>
+      <div id="uPosts"><div class="spin"></div></div></div>`;
     wireFollowStats(u.id, "uc");
     if ($("uFollow")) $("uFollow").onclick = () => toggleFollow(u, $("uFollow"));
     if ($("uWrite")) $("uWrite").onclick = () => startChat(u.id);
     const reload = () => openUser(u.id);
     if ($("uBan")) $("uBan").onclick = async () => { await ShieldAdmin.open(); ShieldAdmin.card(u.id); };
-    loadRep($("uRep"), u.id, false);
+    loadRepMini($("uRep"), u.id, false);
     if ($("uUnblock")) $("uUnblock").onclick = async () => { try { await api.unblock(u.id); toast("Разблокирован(а)"); wide = null; feedDirty = true; reload(); } catch (e) { toast(e.message); } };
-    if ($("uMsg")) $("uMsg").onclick = () => openReviews(u.id, "@" + (u.nickname || u.name));
+
     if ($("uMore")) $("uMore").onclick = () => {
-      openSheet(u.name, `${u.following && u.followed_by ? '<button class="opt-row" id="umRev">⭐ Отзывы<span>›</span></button>' : ""}<button class="opt-row" id="umRep">⚑ Пожаловаться на пользователя<span>›</span></button><button class="opt-row" id="umBlock" style="color:#ff8a95">🚫 Заблокировать<span></span></button>`);
-      if ($("umRev")) $("umRev").onclick = () => { closeSheet(); openReviews(u.id, "@" + (u.nickname || u.name)); };
+      openSheet(u.name, `<button class="opt-row" id="umShare">Поделиться профилем<span></span></button><button class="opt-row" id="umRep">⚑ Пожаловаться на пользователя<span>›</span></button><button class="opt-row" id="umBlock" style="color:#ff8a95">🚫 Заблокировать<span></span></button>`);
+      $("umShare").onclick = async () => { closeSheet(); const url = location.origin + location.pathname + "#user=" + u.id; try { if (navigator.share) { await navigator.share({ title: "NEAR", text: (u.name || nk) + " в NEAR", url }); return; } } catch (e) { if (e.name === "AbortError") return; } try { await navigator.clipboard.writeText(url); toast("🔗 Ссылка на профиль скопирована"); } catch (e) { toast(url); } };
       $("umRep").onclick = () => reportSheet({ type: "user", id: u.id, user_id: u.id, label: "пользователя" });
       $("umBlock").onclick = () => blockUser(u.id, u.name, reload);
     };
-    api.userPosts(u.id).then((list) => { remember(list); if ($("uPosts")) $("uPosts").innerHTML = list.length ? list.map(rowPost).join("") : '<div class="empty">Публикаций пока нет</div>'; }).catch(() => {});
+    let uList = null;
+    const uTab = async (t) => {
+      const box = $("uPosts"); if (!box) return;
+      if (t === "reviews") return fillReviews(box, u.id);
+      box.innerHTML = '<div class="spin"></div>';
+      try { if (!uList) uList = remember(await api.userPosts(u.id)); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+      const list = t === "meets" ? uList.filter((p) => p.category === "meetup" || p.category === "event") : uList;
+      box.innerHTML = list.length ? list.map(card).join("") : `<div class="empty">${t === "meets" ? "Встреч пока нет" : "Публикаций пока нет"}</div>`;
+      wireMedia(box);
+    };
+    qa("#uSeg [data-ut]").forEach((x) => (x.onclick = () => { qa("#uSeg button").forEach((y) => { y.classList.toggle("on", y === x); y.setAttribute("aria-selected", y === x); }); uTab(x.dataset.ut); }));
+    $("uPosts").onclick = (e) => postClick(e);
+    uTab("posts");
   }
   $("uBody").addEventListener("click", (e) => { const b = e.target.closest("[data-post]"); if (b && b.classList.contains("row-post")) openPost(b.dataset.post); });

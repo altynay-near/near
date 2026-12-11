@@ -203,6 +203,7 @@
     const mc = p.category === "meetup" ? N.MEET_CATS[e.meet_cat] || N.MEET_CATS.other : null;
     const full = e.capacity && e.members >= e.capacity && !e.joined;
     const btn = st === "cancelled" || st === "ended" ? `<span class="mb-st">${st === "cancelled" ? "Отменено" : "Завершилось"}</span>`
+      : user && user.id === p.user_id ? `<button class="mb-go mine" data-mymeet="${p.id}">Управлять</button>`   // v16.9: своя встреча — без "Присоединиться"
       : `<button class="mb-go${e.joined ? " on" : ""}" data-join="${p.id}"${full ? " disabled" : ""}>${e.joined ? "✓ Вы участвуете" : full ? "Мест нет" : "Присоединиться"}</button>`;
     return `<div class="meet-bar"><div class="mb-i">${mc ? `<b>${mc.e} ${mc.n}</b>` : ""}<span>🗓 ${fmtWhen(e.starts_at)}</span><span>👥 <b class="mb-n">${p.category === "meetup" ? meetCount(e) + (e.capacity ? "/" + meetTotal(e) : "") : e.members + (e.capacity ? "/" + e.capacity : "")}</b></span></div>${btn}</div>`;
   }
@@ -267,6 +268,7 @@
       rows.push(cmpRow("ppl", `<b>${p.category === "meetup" ? meetCount(e) + (e.capacity ? "/" + meetTotal(e) : "") : e.members + (e.capacity ? "/" + e.capacity : "")}</b> участников`));
       btn = st === "cancelled" ? `<span class="ck-st">Событие отменено</span>`
         : st === "ended" ? `<span class="ck-st">Событие завершилось</span>`
+        : user && user.id === p.user_id ? `<button type="button" class="ck-btn mine" data-mymeet="${p.id}">Управлять встречей</button>`
         : `<button type="button" class="ck-btn${e.joined ? " on" : ""}" data-join="${p.id}"${full ? " disabled" : ""}>${e.joined ? "✓ Вы участвуете" : full ? "Мест нет" : "Присоединиться"}</button>`;
     } else if (cat === "meetup") {
       if (x.meta["Место"]) rows.push(cmpRow("pin", esc(x.meta["Место"])));
@@ -875,6 +877,7 @@
     if ((b = t.closest("[data-confirm]"))) return doConfirm(b.dataset.confirm);
     if ((b = t.closest("[data-like]"))) return doLike(b.dataset.like);
     if ((b = t.closest("[data-save]"))) return doSave(b.dataset.save);
+    if ((b = t.closest("[data-mymeet]"))) return meetingSheet(b.dataset.mymeet);
     if ((b = t.closest("[data-join]"))) return doJoin(b.dataset.join);
     if ((b = t.closest("[data-meet]"))) return meetingSheet(b.dataset.meet);
     if (t.closest("[data-appeal-media]") && p) return appealSheet("post", p.id);
