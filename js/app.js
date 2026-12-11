@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.9";
+  const APP_VERSION = "16.9.1";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -3858,6 +3858,8 @@ const CFG = window.NEAR_CONFIG || {};
       const pr = f.properties || {}, [x, y] = f.geometry.coordinates;
       const nm2 = pr.name || [pr.street, pr.housenumber].filter(Boolean).join(", "); if (!nm2) return;
       const street = pr.name && pr.street ? [kzRu(pr.street), pr.housenumber].filter(Boolean).join(", ") : "";
+      if (pr.city && !/Алматы|Almaty/i.test(pr.city) && pr.osm_key === "highway") return;   // улицы других городов (Каскелен и т. п.) не показываем
+      if (pr.osm_key === "highway") { const k = "st|" + nm2.toLowerCase() + "|" + (pr.district || ""); if (seen.has(k)) return; seen.add(k); }   // одна улица — одна строка, а не каждый ее отрезок
       add({ name: nm2, sub: [PH_KIND[pr.osm_key] && pr.osm_key !== "highway" ? PH_KIND[pr.osm_key] : "", street, kzRu(pr.district)].filter(Boolean).join(" · "), lat: y, lng: x, big: !!pr.extent && Math.abs(pr.extent[2] - pr.extent[0]) > 0.01 });
     });
     (b || []).forEach((x) => {
@@ -4112,6 +4114,12 @@ const CFG = window.NEAR_CONFIG || {};
   // фильтры вверху: все / комментарии / оценки / встречи
   const NF_F = { all: null, cmt: ["comment", "comments", "reply"], like: ["like", "likes"], meet: ["join", "event_members", "event_soon", "event_full"] };
   let nfData = [], nfGroups = [], nfPosts = new Map(), nfFilter = "all";
+  // v16.9: группировка по публикации (лайки, комментарии, участники одного поста за день — одной строкой) и порядок списка
+  const NF_POSTY = new Set(["like", "likes", "comment", "comments", "reply", "join", "event_members"]);
+  const NF_KIND = (t) => (t === "like" || t === "likes" ? "like" : t === "join" || t === "event_members" ? "join" : "cmt");
+  const NF_SORTS = [["new", "Сначала новые"], ["unread", "Сначала непрочитанные"], ["old", "Сначала старые"]];
+  const nfGone = new Set();
+  let nfSort = (() => { try { return localStorage.getItem("near_nf_sort") || "new"; } catch (e) { return "new"; } })();
   function nfSection(iso) {
     const d = new Date(iso), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
     const diff = Math.round((day(now) - day(d)) / 864e5);
@@ -4137,7 +4145,16 @@ const CFG = window.NEAR_CONFIG || {};
   };
   // что написать в каждой строке: без окончаний "(а)", содержание комментария не сокращаем
   function nfLines(n, p, many) {
-    const t = nfTitle(p), body = nfBody(n), m = n.meta || {};
+    const t = nfTitle(p), m = n.meta || {}, k = n.kinds || {}, all = [n, ...(n.more || [])];
+    const mixed = (k.like ? 1 : 0) + (k.cmt ? 1 : 0) + (k.join ? 1 : 0) > 1 || k.cmt > 1;
+    if (mixed) {
+      const cm = all.find((x) => NF_KIND(x.type) === "cmt" && nfBody(x)), parts = [];
+      if (k.like) parts.push(k.like + " " + plural(k.like, "лайк", "лайка", "лайков"));
+      if (k.cmt) parts.push(k.cmt + " " + plural(k.cmt, "комментарий", "комментария", "комментариев"));
+      if (k.join) parts.push(k.join + " " + plural(k.join, "новый участник", "новых участника", "новых участников"));
+      return [parts.join(" · "), cm ? `"${nfBody(cm)}"` : t, !!cm];
+    }
+    const body = nfBody(n);
     switch (n.type) {
       case "like": case "likes": return [many ? "Оценили вашу публикацию" : "Новый лайк вашей публикации", t];
       case "comment": case "comments": return ["Новый комментарий", body ? `"${body}"` : t, !!body];
@@ -4154,7 +4171,9 @@ const CFG = window.NEAR_CONFIG || {};
     }
   }
   function nfRow(n, posts) {
-    const [ck, ic, act] = NF_T[n.type] || ["violet", "", "post"], col = NF_C[ck];
+    const cmN = [n, ...n.more].find((x) => NF_POSTY.has(x.type) && NF_KIND(x.type) === "cmt");
+    let [ck, ic, act] = NF_T[n.type] || ["violet", "", "post"]; if (cmN && act === "post") act = "cmt";
+    const col = NF_C[ck];
     const p = posts.get(n.post_id), smart = NF_SMART[n.type], sys = !smart && !n.actor_id && !(n.actor && n.actor.id);
     const actors = []; [n, ...n.more].forEach((x) => { const a = x.actor || {}; if (!actors.some((y) => y.id === a.id && y.name === a.name)) actors.push(a); });
     const a0 = actors[0] || { name: "NEAR" }, many = actors.length > 1;
@@ -4170,7 +4189,7 @@ const CFG = window.NEAR_CONFIG || {};
     const ids = [n.id, ...n.more.map((x) => x.id)].join(",");
     const nb = n.read ? 1 : 2;
     return `<div class="nf-w" data-ids="${ids}" style="--nb:${nb}"><div class="nf-acts">${n.read ? "" : `<button type="button" data-nfread aria-label="Прочитать"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 13 4 4 8-9M10 15l2 2 9-10"/></svg>Прочитать</button>`}<button type="button" class="del" data-nfdel aria-label="Удалить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>Удалить</button></div>
-      <button type="button" class="nf${n.read ? "" : " unread"}" data-act="${act}" data-post="${n.post_id || ""}" data-user="${(act === "user" && (a0.id || n.actor_id)) || ""}" data-cid="${esc((n.meta && n.meta.comment_id) || "")}">
+      <button type="button" class="nf${n.read ? "" : " unread"}" data-act="${act}" data-post="${n.post_id || ""}" data-user="${(act === "user" && (a0.id || n.actor_id)) || ""}" data-cid="${esc(((cmN || n).meta && (cmN || n).meta.comment_id) || "")}">
         <span class="nf-face"${a0.id && !sys && !smart ? ` data-face="${a0.id}"` : ""}>${face}</span>
         <span class="nf-t"><b class="nf-1${smart ? " sm" : ""}" translate="no">${head}</b>${l2 ? `<span class="nf-2${sys ? " sys" : ""}">${esc(l2)}</span>` : ""}${l3 ? `<span class="nf-3${isQuote ? " q" : ""}">${esc(l3)}</span>` : ""}<time>${nfAgo(n.created_at)}</time></span>
         ${hasPic ? nfThumb(p) : ""}${n.read ? (hasPic ? "" : '<i class="nf-chev" aria-hidden="true">›</i>') : '<i class="nf-dot" aria-label="Не прочитано"></i>'}</button></div>`;
@@ -4180,25 +4199,46 @@ const CFG = window.NEAR_CONFIG || {};
     $("nfList").innerHTML = '<div class="spin"></div>';
     try {
       const list = (await api.notifications()).filter((n) => n.type !== "friend_request");
-      nfData = list;
-      const groups = [];
-      list.forEach((n) => { const g = NF_GROUP.has(n.type) && n.post_id && groups.find((x) => x.type === n.type && x.post_id === n.post_id && nfSection(x.created_at) === nfSection(n.created_at)); if (g) { g.more.push(n); if (!n.read) g.read = false; } else groups.push({ ...n, more: [] }); });
+      nfData = list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)); nfGone.clear();
       const posts = new Map();
-      try { (await (api.postBriefs ? api.postBriefs(groups.map((g) => g.post_id)) : [])).forEach((p) => { posts.set(p.id, p); if (!cache.get(p.id)) cache.set(p.id, p); }); } catch (e) {}
-      groups.forEach((g) => { g.unread = !g.read || g.more.some((x) => !x.read); g.read = !g.unread; });
-      nfGroups = groups; nfPosts = posts;
+      try { (await (api.postBriefs ? api.postBriefs([...new Set(list.map((n) => n.post_id).filter(Boolean))]) : [])).forEach((p) => { posts.set(p.id, p); if (!cache.get(p.id)) cache.set(p.id, p); }); } catch (e) {}
+      nfPosts = posts;
       nfDraw();
     } catch (e) { $("nfList").innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}</div>`; }
   }
+  function nfBuild() {
+    const f = NF_F[nfFilter], groups = [], byKey = new Map();
+    nfData.forEach((n) => {
+      if (nfGone.has(n.id) || (f && !f.includes(n.type))) return;
+      const key = NF_POSTY.has(n.type) && n.post_id ? n.post_id + "|" + nfSection(n.created_at) : "id|" + n.id;
+      const g = byKey.get(key);
+      if (g) g.more.push(n); else { const ng = { ...n, more: [] }; byKey.set(key, ng); groups.push(ng); }
+    });
+    groups.forEach((g) => {
+      g.unread = [g, ...g.more].some((x) => !x.read); g.read = !g.unread;
+      g.kinds = { like: 0, cmt: 0, join: 0 }; [g, ...g.more].forEach((x) => { if (NF_POSTY.has(x.type)) g.kinds[NF_KIND(x.type)]++; });
+    });
+    if (nfSort === "old") groups.reverse();
+    else if (nfSort === "unread") groups.sort((a, b) => (b.unread ? 1 : 0) - (a.unread ? 1 : 0) || new Date(b.created_at) - new Date(a.created_at));
+    return groups;
+  }
   function nfDraw() {
-    const f = NF_F[nfFilter], list = nfGroups.filter((g) => !g.gone && (!f || f.includes(g.type)));
+    nfGroups = nfBuild();
+    const list = nfGroups;
     qa("[data-nff]").forEach((b) => { const on = b.dataset.nff === nfFilter; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    $("nfSort").innerHTML = NF_SORT_IC; $("nfSort").classList.toggle("on", nfSort !== "new"); $("nfSort").setAttribute("aria-label", "Порядок: " + (NF_SORTS.find(([k]) => k === nfSort) || NF_SORTS[0])[1].toLowerCase());
     let sec = "";
-    $("nfList").innerHTML = list.length ? list.map((n) => { const s0 = nfSection(n.created_at), h = s0 !== sec ? `<div class="nf-sec">${(sec = s0)}</div>` : ""; return h + nfRow(n, nfPosts); }).join("")
-      : nfGroups.length ? '<div class="empty"><b>Здесь пока пусто</b>В этом разделе уведомлений нет</div>'
+    const secOf = (n) => (nfSort === "unread" && n.unread ? "Непрочитанные" : nfSection(n.created_at));
+    $("nfList").innerHTML = list.length ? list.map((n) => { const s0 = secOf(n), h = s0 !== sec ? `<div class="nf-sec">${(sec = s0)}</div>` : ""; return h + nfRow(n, nfPosts); }).join("")
+      : nfData.length ? '<div class="empty"><b>Здесь пока пусто</b>В этом разделе уведомлений нет</div>'
       : '<div class="empty"><b>Уведомлений пока нет</b>Здесь появятся лайки, комментарии и участники ваших событий</div>';
     nfCount();
   }
+  const NF_SORT_IC = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>';
+  $("nfSort").onclick = () => {
+    openSheet("Порядок уведомлений", NF_SORTS.map(([k, t]) => `<button type="button" class="opt-row${k === nfSort ? " on" : ""}" data-nfsort="${k}">${t}<span>${k === nfSort ? "✓" : ""}</span></button>`).join(""));
+    qa("[data-nfsort]", $("bsList")).forEach((b) => (b.onclick = () => { nfFlush(); nfSort = b.dataset.nfsort; try { localStorage.setItem("near_nf_sort", nfSort); } catch (e) {} closeSheet(); nfDraw(); }));
+  };
   qa("[data-nff]").forEach((b) => (b.onclick = () => { nfFlush(); nfFilter = b.dataset.nff; nfDraw(); }));
   const nfGroupOf = (w) => nfGroups.find((g) => [g.id, ...g.more.map((x) => x.id)].join(",") === w.dataset.ids);
   function nfCount(drop) {
@@ -4213,9 +4253,9 @@ const CFG = window.NEAR_CONFIG || {};
     const ch = b.querySelector(".nf-chev"); if (on && !b.querySelector(".nf-th") && !ch) b.insertAdjacentHTML("beforeend", '<i class="nf-chev" aria-hidden="true">›</i>'); const d = b.querySelector(".nf-dot"); if (on && d) d.remove();
     const rb = w.querySelector("[data-nfread]"); if (on && rb) { rb.remove(); w.style.setProperty("--nb", 1); }
     nfCount(on && was ? ids.length : 0);
-    if (on) api.notifRead(ids).then(refreshBadge).catch(() => {});
+    if (on) { nfData.forEach((x) => { if (ids.includes(x.id)) x.read = true; }); api.notifRead(ids).then(refreshBadge).catch(() => {}); }
   }
-  $("nfAll").onclick = async () => { nfGroups.forEach((g) => { g.unread = false; g.read = true; }); qa(".nf-w", $("nfList")).forEach((w) => { const b = w.querySelector(".nf"); b.classList.remove("unread"); const d = b.querySelector(".nf-dot"); if (d) d.remove(); const rb = w.querySelector("[data-nfread]"); if (rb) { rb.remove(); w.style.setProperty("--nb", 1); } }); $("bellBadge").classList.add("hidden"); nfCount(); try { await api.notifRead(null); } catch (e) {} refreshBadge(); };
+  $("nfAll").onclick = async () => { nfData.forEach((x) => (x.read = true)); nfGroups.forEach((g) => { g.unread = false; g.read = true; }); qa(".nf-w", $("nfList")).forEach((w) => { const b = w.querySelector(".nf"); b.classList.remove("unread"); const d = b.querySelector(".nf-dot"); if (d) d.remove(); const rb = w.querySelector("[data-nfread]"); if (rb) { rb.remove(); w.style.setProperty("--nb", 1); } }); $("bellBadge").classList.add("hidden"); nfCount(); try { await api.notifRead(null); } catch (e) {} refreshBadge(); };
   async function nfOpen(b) {
     const act = b.dataset.act, pid = b.dataset.post;
     if (act === "user" && b.dataset.user) return openUser(b.dataset.user);
@@ -4252,11 +4292,11 @@ const CFG = window.NEAR_CONFIG || {};
   function nfDelete(w) {
     nfFlush();
     const ids = w.dataset.ids.split(","), unread = w.querySelector(".nf.unread") ? ids.length : 0;
-    nfSwipe(w, 0); w.classList.add("gone"); const g0 = nfGroupOf(w); if (g0) g0.gone = true;
+    nfSwipe(w, 0); w.classList.add("gone"); ids.forEach((i) => nfGone.add(i)); const g0 = nfGroupOf(w); if (g0) g0.gone = true;
     nfUndo = { w, ids, unread, t: setTimeout(nfFlush, 5000) };
     const bar = $("nfUndo"); bar.classList.remove("on"); void bar.offsetWidth; bar.classList.add("on"); nfCount(unread);
   }
-  $("nfUndoBtn").onclick = () => { if (!nfUndo) return; const u = nfUndo; nfUndo = null; clearTimeout(u.t); $("nfUndo").classList.remove("on"); u.w.classList.remove("gone"); const g0 = nfGroupOf(u.w); if (g0) g0.gone = false; nfCount(); if (u.unread) refreshBadge(); };
+  $("nfUndoBtn").onclick = () => { if (!nfUndo) return; const u = nfUndo; nfUndo = null; clearTimeout(u.t); $("nfUndo").classList.remove("on"); u.w.classList.remove("gone"); u.ids.forEach((i) => nfGone.delete(i)); const g0 = nfGroupOf(u.w); if (g0) g0.gone = false; nfCount(); if (u.unread) refreshBadge(); };
   window.addEventListener("pagehide", nfFlush);
   // свайп влево открывает "Прочитать" и "Удалить", вправо — закрывает; открыт только один
   function nfSwipe(w, x) { if (x < 0) x = -78 * (+getComputedStyle(w).getPropertyValue("--nb") || 1); qa(".nf-w.open", $("nfList")).forEach((o) => { if (o !== w) { o.classList.remove("open"); o.querySelector(".nf").style.transform = ""; } }); w.classList.toggle("open", x < 0); w.querySelector(".nf").style.transform = x < 0 ? `translateX(${x}px)` : ""; }
