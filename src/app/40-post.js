@@ -2,10 +2,13 @@
      POST DETAIL
      ===================================================== */
   let openPostId = null;
+  let pdJust = null;   // только что опубликованная: показываем "Опубликовано · Перейти в ленту"
   async function openPost(id, focusComment) {
+    pdJust = cr.justPosted === id ? id : null; cr.justPosted = null;
     if (cur() !== "sv-post") pdSrc = VIEW_SRC[cur()] || "other";
     openPostId = id; go("sv-post");
     const p0 = cache.get(id);
+    RecSig.openedPost(p0);
     if (p0) renderDetail(p0); else $("pdBody").innerHTML = '<div class="spin"></div>';
     try {
       const p = await api.getPost(id);
@@ -27,8 +30,8 @@
     const status = cfg.st ? `<span class="pc-st${st.done ? " done" : ""}">${cfg.st[st.done ? 1 : 0]}</span>` : st.done ? `<span class="pc-st done">${cfg.done(st)}</span>` : "";
     const hiddenNote = p.status === "hidden" ? `<div class="warn-banner red" style="margin:0 0 12px">Публикация скрыта и ждет проверки модератора. Ее видите только вы${user && user.is_mod ? " и модераторы" : ""}.${mine ? '<div class="wb-acts"><button id="pdAppeal">Обжаловать</button></div>' : ""}</div>` : "";
     const place = t.kv["место"] || t.kv["где"];
-    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span>${PD_IC.chev}</button><button type="button" class="pd-2gis" data-route="${p.id}"><span class="r2-logo sm">2ГИС</span><span><b>Маршрут в 2ГИС</b><small>откроется приложение 2ГИС</small></span><i>↗</i></button>`;
-    const info = pcInfo(p, t, st, col);
+    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span></button><button type="button" class="pc-2gis pd-route" data-route="${p.id}" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`;
+    const info = p.category === "talk" ? "" : pcInfo(p, t, st, col);   // у обсуждения счетчики уже есть в строке действий
     // главное действие: встреча — вступить/чат/управлять; потеряно, найдено, обсуждение — написать в комментарии
     let main = "";
     if (!st.done && !mine && p.category === "meetup" && p.event) {
@@ -37,19 +40,22 @@
     } else if (!st.done && !mine && (p.category === "lost" || p.category === "found")) main = `<button type="button" class="btn btn-main" data-pd="write">${cfg.go}</button>`;
     else if (!st.done && mine && p.category === "meetup") main = `<button type="button" class="btn btn-main" data-pd="manage">Управлять событием</button>`;
     // управление для автора: изменить и действие завершения своей категории
-    const closeLbl = p.category === "incident" ? "Устранено" : cfg.close || "Неактуально";
-    const manage = mine ? `<div class="pd-sec"><div class="pd-st">Управление публикацией</div><div class="pd-own"><button type="button" class="pd-stats" data-pd="stats"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Статистика · ${fmtViews(p.views || 0)}</button><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
+    const closeLbl0 = p.category === "incident" ? "Устранено" : cfg.close || "Неактуально";
+    const closeLbl = closeLbl0.length > 13 ? closeLbl0.split(" ")[0] : closeLbl0;   // "Закрыть обсуждение" → "Закрыть": кнопки в один ряд
+    const manage = mine ? `<div class="pd-sec pd-mine"><button type="button" class="pd-statrow" data-pd="stats"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Статистика публикации</span><small>${fmtViews(p.views || 0)} ${plural(p.views || 0, "просмотр", "просмотра", "просмотров")}</small><i>›</i></button><div class="pd-own"><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
     $("pdBody").innerHTML = `${hiddenNote}<article class="pd" data-post="${p.id}" style="--c:${col}">
       <div class="pd-au"><button type="button" class="pd-who" data-user="${p.user_id}">${ava(p.author, col)}<span><b translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><small>${timeAgo(p.created_at)}${mine ? " · Автор" : ""}${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}</small></span></button>
-        <span class="pd-tags"><span class="pc-cat" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}${p.is_sos ? "SOS" : c.n}</span>${status}</span></div>
+        <span class="pd-tags"><span class="pc-cat" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}${p.is_sos ? "SOS" : c.n}</span></span></div>
+      ${status ? `<div class="pd-status">${status}</div>` : ""}
+      ${pdJust === p.id ? `<div class="pd-posted"><span>✓ Опубликовано</span><button type="button" data-pd="tofeed">Перейти в ленту</button></div>` : ""}
       <h1 class="pd-title${st.done ? " done" : ""}" translate="no">${esc(t.title)}</h1>
       ${t.desc ? `<p class="pd-desc" translate="no">${esc(t.desc)}</p>` : ""}
       ${(p.media || []).length ? galleryHtml(p) : ""}
-      <div class="pd-box">${info ? `<div class="pc-info">${info}</div><i class="pd-sep"></i>` : ""}${locRow}</div>
       <div class="pd-stats"><button type="button" class="${p.liked ? "on lk" : ""}" data-like="${p.id}" aria-pressed="${p.liked}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes || 0}</b></button><button type="button" data-pd="tocm">${IC.cmt}<b>${p.comments || 0}</b></button><button type="button" data-pd="share" aria-label="Поделиться">${IC.share}</button><button type="button" class="${p.saved ? "on sv" : ""}" data-save="${p.id}" aria-label="Сохранить">${p.saved ? IC.saveOn : IC.save}</button></div>
+      <div class="pd-box">${info ? `<div class="pc-info">${info}</div><i class="pd-sep"></i>` : ""}<div class="pd-locrow">${locRow}</div></div>
       ${main ? `<div class="pd-main">${main}</div>` : ""}
       ${manage}
-      <div class="pd-sec" id="pdCm"><div class="pd-st big">Комментарии${p.comments ? ` <span>${p.comments}</span>` : ""}</div><div id="pdCmList"><div class="spin"></div></div>
+      <div class="pd-sec" id="pdCm" data-cmsec="${p.id}"><div class="pd-st big">Комментарии${p.comments ? ` <span>${p.comments}</span>` : ""}</div><div id="pdCmList"><div class="spin"></div></div>
         <div class="pd-reply hidden" id="pdReply"><span></span><button type="button" id="pdReplyX" aria-label="Отменить ответ">✕</button></div>
         <form class="pd-cin" id="pdCin"><input id="pdCmIn" maxlength="500" placeholder="${p.category === "talk" ? "Ваше мнение..." : "Написать комментарий..."}" autocomplete="off" enterkeyhint="send"><button type="submit" aria-label="Отправить">${PD_IC.send}</button></form></div>
     </article>`;
@@ -81,6 +87,7 @@
       if (!(b = e.target.closest("[data-pd]"))) return;
       const a = b.dataset.pd;
       if (a === "share") return sharePost(p);
+      if (a === "tofeed") { pdJust = null; hist = ["v-feed"]; go("v-feed", false); const f = $("v-feed"); if (f) f.scrollTo({ top: 0, behavior: "smooth" }); feedDirty = true; loadFeed(); return; }
       if (a === "tocm" || a === "write") { $("pdCm").scrollIntoView({ block: "start", behavior: "smooth" }); setTimeout(() => $("pdCmIn").focus(), 350); return; }
       if (a === "stats") return openStats(p.id);
       if (a === "edit") return openCreate({ edit: p });
@@ -402,7 +409,7 @@
   /* ---------- открыть форму ---------- */
   function openCreate({ type, edit } = {}) {
     cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url));
-    cr.files = []; cr.edit = edit || null; $("crProg").textContent = "";
+    cr.files = []; cr.fmt = "orig"; cr.fsel = 0; cr.edit = edit || null; $("crProg").textContent = "";
     if (cr.key && cr.started && !edit) api.abandonDraft && api.abandonDraft(cr.key).catch(() => {});
     cr.key = edit ? null : N.rid() + N.rid(); cr.started = false;
     cr.v = {}; cr.open = {}; cr.loc = null; cr.had = edit ? (edit.media || []).length : 0; cr.fzTouched = false; cr.priv = null;
@@ -454,6 +461,7 @@
       if (cr.files.length >= max) { toast(`Можно добавить не больше ${max} файлов`); break; }
       try {
         const kind = N.validateFile(f); f._url = URL.createObjectURL(f); cr.files.push(f);
+        if (kind === "image") { const im = new Image(); im.onload = () => { f._iw = im.naturalWidth; f._ih = im.naturalHeight; applyFmt(); renderFmt(); }; im.src = f._url; }
         if (kind === "video") {
           // проверяем видео сразу, до публикации: формат, длительность, обложка
           f._state = "check";
@@ -482,8 +490,52 @@
       row.appendChild(d);
     });
     row.classList.toggle("empty", !cr.files.length && !(cr.edit && cr.had));
+    qa(".m-prev", row).forEach((d, i) => { const k = i - (cr.edit ? (cr.edit.media || []).length : 0); if (k >= 0 && cr.files[k] && isImgFile(cr.files[k])) { d.dataset.fsel = k; d.classList.toggle("sel", k === cr.fsel); } });
+    applyFmt(); renderFmt();
+  }
+  /* формат фото как в Instagram: превью ровно в том кадре, в котором фото будет в ленте.
+     Формат один на публикацию (все фото в галерее одного размера), кадр каждого фото можно сдвинуть пальцем.
+     Обрезка делается на устройстве перед загрузкой — в ленте будет то же, что в превью. */
+  const FMTS = [["orig", "Оригинал"], ["1:1", "1:1"], ["4:5", "4:5"], ["16:9", "16:9"]];
+  const isImgFile = (f) => !(/^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name));
+  const clampR = (r) => Math.max(0.5625, Math.min(1.25, r));
+  function postRatio() {
+    if (cr.edit && (cr.edit.media || []).length) { const m = cr.edit.media[0]; return m.w && m.h ? clampR(m.h / m.w) : 1; }   // к готовой галерее — в ее формате
+    const f0 = cr.files[0]; if (!f0) return 1;
+    const fm = cr.fmt || "orig";
+    if (fm === "1:1") return 1; if (fm === "4:5") return 1.25; if (fm === "16:9") return 0.5625;
+    if (isImgFile(f0)) return f0._iw ? clampR(f0._ih / f0._iw) : 1;
+    const m = f0._meta || {}; return m.w && m.h ? clampR(m.h / m.w) : 1.25;
+  }
+  function applyFmt() {
+    const R = postRatio();
+    cr.files.forEach((f) => { if (!isImgFile(f)) return; const c = (f._edit && f._edit.crop) || {}; f._edit = { ...(f._edit || {}), aspect: cr.fmt || "orig", crop: { r: +R.toFixed(4), fx: c.fx == null ? 0.5 : c.fx, fy: c.fy == null ? 0.5 : c.fy } }; });
+  }
+  function renderFmt() {
+    const box = $("crFmt"), imgs = cr.files.map((f, i) => [f, i]).filter(([f]) => isImgFile(f));
+    if (!imgs.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+    if (!imgs.some(([, i]) => i === cr.fsel)) cr.fsel = imgs[0][1];
+    const f = cr.files[cr.fsel], R = postRatio(), c = f._edit.crop, fm = cr.fmt || "orig";
+    const tall = fm === "orig" && f === cr.files[0] && f._iw && (f._ih / f._iw > 1.25 || f._ih / f._iw < 0.5625);
+    box.classList.remove("hidden");
+    box.innerHTML = `<div class="crf-h"><b>Как будет в ленте</b><div class="crf-seg${cr.edit && (cr.edit.media || []).length ? " hidden" : ""}" role="radiogroup" aria-label="Формат фото">${FMTS.map(([k, t]) => `<button type="button" role="radio" aria-checked="${k === fm}" class="${k === fm ? "on" : ""}" data-fmt="${k}">${t}</button>`).join("")}</div></div>
+      <div class="crf-box" id="crfBox" style="aspect-ratio:1/${R.toFixed(4)}"><img src="${f._url}" alt="" draggable="false" style="object-position:${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%"><i class="crf-grid"></i></div>
+      <small class="crf-note">${tall ? "Фото слишком вытянутое: в ленте оно покажется в формате " + (f._ih / f._iw > 1.25 ? "4:5" : "16:9") + ". " : ""}Перетащите фото, чтобы выбрать кадр${imgs.length > 1 ? ` · фото ${imgs.findIndex(([, i]) => i === cr.fsel) + 1} из ${imgs.length}, нажмите на миниатюру, чтобы выбрать другое` : ""}</small>`;
+    const b = $("crfBox"), img = b.querySelector("img");
+    let s0 = null;
+    b.onpointerdown = (e) => { if (!f._iw) return; b.setPointerCapture(e.pointerId); s0 = { x: e.clientX, y: e.clientY, fx: c.fx, fy: c.fy }; b.classList.add("drag"); };
+    b.onpointermove = (e) => {
+      if (!s0) return;
+      const W = b.clientWidth, H = b.clientHeight, k = Math.max(W / f._iw, H / f._ih), ox = f._iw * k - W, oy = f._ih * k - H;
+      if (ox > 1) c.fx = Math.min(1, Math.max(0, s0.fx - (e.clientX - s0.x) / ox));
+      if (oy > 1) c.fy = Math.min(1, Math.max(0, s0.fy - (e.clientY - s0.y) / oy));
+      img.style.objectPosition = `${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%`;
+    };
+    b.onpointerup = b.onpointercancel = () => { if (s0) { s0 = null; b.classList.remove("drag"); queueDraft(); } };
+    qa("[data-fmt]", box).forEach((x) => (x.onclick = () => { cr.fmt = x.dataset.fmt; applyFmt(); renderFmt(); }));
   }
   $("mediaRow").addEventListener("click", (e) => {
+    const sel = e.target.closest("[data-fsel]"); if (sel && !e.target.closest("[data-rm], [data-ved]")) { cr.fsel = +sel.dataset.fsel; renderMedia(); return; }
     const ve = e.target.closest("[data-ved]"); if (ve) { const f = cr.files[+ve.dataset.ved]; return openEditor(f, () => renderMedia()); }
     const b = e.target.closest("[data-rm]"); if (!b) return;
     const f = cr.files.splice(+b.dataset.rm, 1)[0]; if (f && f._url) URL.revokeObjectURL(f._url); renderMedia();
@@ -582,6 +634,7 @@
       if (fd.t === "number" && v !== "" && v != null && (+v < 1 || +v > (fd.max || 10000))) return bad(fd.k, "Проверьте сумму");
     });
     if (t === "deal" && +val("old") && +val("new") && +val("new") >= +val("old")) bad("new", "Цена со скидкой должна быть меньше");
+    if (t === "deal" && val("valid")) { const d = new Date(String(val("valid")).slice(0, 10) + "T23:59:00+05:00").getTime(); if (!(d > Date.now()) || d > Date.now() + 60 * 864e5) bad("valid", "Срок акции: от сегодня до 60 дней"); }
     if (!cr.edit && !cr.loc) bad("loc", "Укажите " + f.loc.toLowerCase() + ": \"Я сейчас на месте\" или точку на карте");
     const tx = compose(); if (!errs.length && !tx) bad("text", "Добавьте описание");
     if (tx.length > 1000) bad("text", `Слишком длинно: ${tx.length} из 1000 знаков вместе с полями. Сократите описание`);
@@ -608,8 +661,12 @@
     const btn = $("pubBtn"); btn.disabled = true; cr.busy = true;
     const prog = (m, frac) => { $("crProg").innerHTML = `<div>${esc(m)}</div>${frac != null ? `<div class="pbar"><i style="width:${Math.round(Math.min(1, frac) * 100)}%"></i></div>` : ""}`; };
     try {
+      // v16.8: срок акции и тип объявления о работе — отдельными полями (для правил актуальности)
+      const vRaw = t === "deal" ? val("valid") : null;
+      const validUntil = vRaw ? (/T/.test(vRaw) ? new Date(vRaw).toISOString() : vRaw + "T23:59:00+05:00") : null;
+      const jobKind = t === "job" ? (val("kind") === "seek" ? "seek" : "hire") : null;
       if (cr.edit) {
-        let np = await api.updatePost(cr.edit.id, { text, category: t, event });
+        let np = await api.updatePost(cr.edit.id, { text, category: t, event, ...(t === "deal" ? { validUntil } : {}), ...(jobKind ? { jobKind } : {}) });
         if (cr.files.length) { np = await api.addMedia(cr.edit.id, cr.files, cr.files.map((f) => f._edit || {}), prog); cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = []; $("crProg").textContent = ""; }
         cache.set(np.id, np); toast("✓ Изменения сохранены"); feedDirty = true; wide = null; if (mapReady) loadMapPosts(true);
         hist.pop(); openPostId = np.id; go("sv-post", false); openPost(np.id);
@@ -618,7 +675,7 @@
       const { lat, lng } = cr.loc, exact = t === "meetup" ? cr.priv === "all" : !$("crFuzzy").classList.contains("on");
       const privPlace = t === "meetup" && cr.priv === "members" ? { lat, lng, name: $("crPlace").value.trim(), addr: cr.loc.addr || "" } : null;
       cr.started = true;
-      const p = await api.createPost({ category: t, text, lat, lng, files: cr.files, edits: cr.files.map((f) => f._edit || {}), event, exact, clientKey: cr.key }, prog);
+      const p = await api.createPost({ category: t, text, lat, lng, files: cr.files, edits: cr.files.map((f) => f._edit || {}), event, exact, clientKey: cr.key, validUntil, jobKind }, prog);
       cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
       // точное место встречи — первым сообщением в чат участников (его видят только участники)
       if (privPlace && p.event && p.event.chat_id) {
@@ -634,7 +691,7 @@
       if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
       if (mapReady) loadMapPosts(true);
       // после публикации открываем саму публикацию
-      hist = [cr.prev || "v-feed"]; openPost(p.id); loadFeed();
+      cr.justPosted = p.id; hist = ["v-feed"]; openPost(p.id); loadFeed();
     } catch (e) { if (gateError(e)) { $("crProg").textContent = ""; return; } crError(e.message + (cr.started ? " · Нажмите кнопку еще раз — загрузка продолжится без дублей. Введенные данные сохранены" : "")); $("crProg").textContent = ""; saveDraft(); }
     finally { btn.disabled = false; cr.busy = false; }
   };

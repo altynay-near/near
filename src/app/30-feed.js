@@ -174,7 +174,7 @@
   function galleryHtml(p) {
     if (!p.media.length) return "";
     const m0 = p.media[0], n = p.media.length;
-    const r = m0.w && m0.h ? Math.max(0.6, Math.min(1.25, m0.h / m0.w)) : m0.type === "video" ? 1.25 : 1;
+    const r = m0.w && m0.h ? Math.max(0.5625, Math.min(1.25, m0.h / m0.w)) : m0.type === "video" ? 1.25 : 1;
     const slides = p.media.map((m, i) => {
       const sh = shieldFor(m, p.user_id);
       if (m.type === "video") return videoSlide(p, m, i);
@@ -297,7 +297,7 @@
     const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
     return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}${CMP_CATS.has(p.category) && !p.is_sos ? " cmpc" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
-        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}<em class="ago">${timeAgo(p.created_at).replace(/\s*назад$/, "")}</em></b><span>${esc(nearestDistrict(p) || "Алматы")} · <button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
+        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}<em class="ago">${timeAgo(p.created_at).replace(/\s*назад$/, "")}</em></b><span class="who-sub"><span class="ws-d">${esc(nearestDistrict(p) || "Алматы")}</span>&nbsp;·&nbsp;<button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
         ${tag}
         <button class="pmenu" data-pmenu="${p.id}" aria-label="Меню публикации">${IC.more}</button></header>
       <div class="post-body">
@@ -420,6 +420,7 @@
       else { qualified.delete(el); clearTimeout(el._vt); el._vt = null; }
     }), { threshold: Array.from({ length: 21 }, (_, i) => i / 20) });
     qa(".post[data-post], .pd[data-post]", root).forEach((el) => { if (!seenIds.has(el.dataset.post)) viewIO.observe(el); });
+    RecSig.watch(root);
   }
   // свернули приложение — таймеры стоят и очередь уходит; вернулись — продолжаем для видимых постов
   document.addEventListener("visibilitychange", () => {
@@ -471,7 +472,7 @@
       const g = box.closest(".gal"), hb = g.querySelector(".heart-burst"); hb.classList.remove("go"); void hb.offsetWidth; hb.classList.add("go");
       if (!p.liked) doLike(p.id); return;
     }
-    tapEl = box; tapT = setTimeout(() => { tapT = null; tapEl = null; openMediaViewer(p.media.filter((m) => !shieldFor(m, p.user_id) || m.type === "video"), +box.dataset.i); }, 260);
+    tapEl = box; tapT = setTimeout(() => { tapT = null; tapEl = null; RecSig.push(p.id, "photo", 1, viewSrcOf(box)); openMediaViewer(p.media.filter((m) => !shieldFor(m, p.user_id) || m.type === "video"), +box.dataset.i); }, 260);
   }
 
   /* ---------- меню публикации ⋯ ---------- */
@@ -485,7 +486,8 @@
     rows.push(`<button class="opt-row" data-m="link">Скопировать ссылку<span></span></button>`);
     rows.push(`<button class="opt-row" data-m="share">Поделиться<span></span></button>`);
     if (!mine) {
-      rows.push(`<button class="opt-row" data-m="hide">Скрыть из моей ленты<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="hide">Не интересно<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="why">Почему я это вижу?<span>›</span></button>`);
       rows.push(`<button class="opt-row" data-m="report">Пожаловаться<span>›</span></button>`);
       rows.push(`<button class="opt-row" data-m="block" style="color:#ff8a95">Заблокировать ${esc(p.author.name)}<span></span></button>`);
     } else rows.push(`<button class="opt-row" data-m="del" style="color:#ff8a95">Удалить публикацию<span></span></button>`);
@@ -497,10 +499,39 @@
       if (m === "del") { closeSheet(); deletePostFlow(p); }
       if (m === "link") { closeSheet(); try { await navigator.clipboard.writeText(postLink(p)); toast("🔗 Ссылка скопирована"); } catch (er) { toast(postLink(p)); } }
       if (m === "share") { closeSheet(); sharePost(p); }
-      if (m === "hide") { closeSheet(); hiddenPosts.add(p.id); saveHidden(); qa(`.post[data-post="${p.id}"]`).forEach((el) => { el.style.transition = "opacity .25s,transform .25s"; el.style.opacity = "0"; el.style.transform = "scale(.97)"; setTimeout(() => el.remove(), 260); }); toast("🙈 Скрыто. Вернуть можно в Настройках → Приватность"); }
+      if (m === "why") { whySheet(p); return; }
+      if (m === "hide") { closeSheet(); hiddenPosts.add(p.id); saveHidden(); RecSig.hide(p); qa(`.post[data-post="${p.id}"]`).forEach((el) => { el.style.transition = "opacity .25s,transform .25s"; el.style.opacity = "0"; el.style.transform = "scale(.97)"; setTimeout(() => el.remove(), 260); }); toast("🙈 Скрыли и учтем это в рекомендациях. Вернуть можно в Настройках → Приватность"); }
       if (m === "report") reportSheet({ type: "post", id: p.id, user_id: p.user_id, label: "публикацию" });
       if (m === "block") blockUser(p.user_id, p.author.name, () => { if (cur() === "sv-post") back(); });
     };
+  }
+  /* "Почему я это вижу?" — только настоящие факторы текущего порядка (алгоритм v1, одинаковый для всех) */
+  function whySheet(p) {
+    const v = cur(), L = [], li = (t) => L.push(`<li>${t}</li>`);
+    const age = Math.max(0, (Date.now() - new Date(p.created_at)) / 1000), ago = timeAgo(p.created_at);
+    const where = { "v-map": "на карте: она находится в видимой части карты", "v-prof": "в профиле", "sv-user": "в профиле автора", "sv-search": "в результатах поиска по вашему запросу" };
+    const src = v === "sv-post" ? pdSrc : VIEW_SRC[v];
+    if (v === "v-feed" || (v === "sv-post" && pdSrc === "feed")) {
+      const a = feedArgs(), d = N.dist({ lat: a.lat, lng: a.lng }, p);
+      li(feedMode === "near" ? `Вы смотрите ленту в радиусе <b>${fmtDist(R)}</b> ${pos.src === "gps" ? "от вас" : "от: " + esc(placeName())}. До этой публикации примерно <b>${fmtDist(d)}</b>.`
+        : feedMode === "friends" ? "Вы смотрите ленту <b>друзей</b>: здесь только публикации людей, с которыми вы подписаны друг на друга."
+        : "Вы смотрите ленту <b>всего Алматы</b>.");
+      const sel = selCats(); if (sel.length) li("Включены разделы: <b>" + sel.map((k) => esc((FCATS.find((x) => x[0] === k) || [k, k])[1])).join(", ") + "</b>.");
+      if (FS.period) li(FS.period === "today" ? "Показаны публикации <b>за сегодня</b>." : "Показаны публикации <b>за неделю</b>.");
+      if (FS.sort === "new") li(`Сортировка <b>"Новое"</b>: сначала свежие. Эта опубликована ${esc(ago)}.`);
+      else if (FS.sort === "near") li(`Сортировка <b>"Рядом"</b>: чем ближе к ${feedMode === "near" ? "выбранной точке" : "центру города"}, тем выше. До публикации примерно ${fmtDist(d)}.`);
+      else {
+        // те же слагаемые, что считает сервер в "Для вас"
+        const sos = p.status === "active" && (p.is_sos || (p.category === "incident" && age < 3 * 3600));
+        const parts = [["свежесть: опубликована " + esc(ago), 100 * Math.exp(-age / 86400)], ["близость: примерно " + fmtDist(d), 40 * Math.exp(-d / 1500)],
+          ["комментарии: " + (p.comments || 0), 8 * Math.log(1 + (p.comments || 0))], ["лайки: " + (p.likes || 0), 3 * Math.log(1 + (p.likes || 0))]]
+          .filter((x) => x[1] >= 0.5).sort((x, y) => y[1] - x[1]);
+        li(`Сортировка <b>"Для вас"</b>. ${sos ? "Это срочная публикация (SOS или свежее происшествие), такие поднимаются наверх. " : ""}Больше всего на место в ленте повлияли:`);
+        L.push(`<ol class="why-ol">${parts.slice(0, 3).map((x) => `<li>${x[0]}</li>`).join("")}</ol>`);
+      }
+    } else li("Вы видите эту публикацию " + (where[v] || (src === "map" ? where["v-map"] : src === "profile" ? where["sv-user"] : src === "search" ? where["sv-search"] : "потому что открыли ее сами")) + ".");
+    L.push(`<li class="why-note">Пока порядок одинаковый для всех: ваши личные интересы еще не влияют на ленту.${user ? ` Действия с публикациями ${RecSig.personal ? "собираются для будущих персональных рекомендаций, отключить можно в Настройках" : "не собираются: персональные рекомендации выключены"}.` : ""}</li>`);
+    openSheet("Почему я это вижу?", `<ul class="why">${L.join("")}</ul>`);
   }
   async function toggleClosed(p) {
     try { const np = await api.updatePost(p.id, { status: p.status === "closed" ? "active" : "closed" }); cache.set(p.id, np); refreshCardEverywhere(np); feedDirty = true; wide = null; if (mapReady) loadMapPosts(true); toast(np.status === "closed" ? "✅ Отмечено как неактуальное" : "Публикация снова активна"); }
@@ -516,7 +547,7 @@
   const CS = { postId: null, list: [], replyTo: null };
   function openComments(id) {
     const p = cache.get(id); if (!p) return;
-    CS.postId = id; CS.replyTo = null; $("csReply").classList.add("hidden");
+    CS.postId = id; CS.replyTo = null; CS.t0 = Date.now(); $("csReply").classList.add("hidden");
     $("csTitle").textContent = "Комментарии" + (p.comments ? " · " + p.comments : "");
     $("csList").innerHTML = '<div class="spin"></div>';
     $("csForm").classList.toggle("hidden", !user); $("csLogin").classList.toggle("hidden", !!user);
@@ -526,7 +557,7 @@
     api.listComments(id).then((cm) => { if (CS.postId !== id) return; CS.list = cm; if (p.comments !== cm.length) { p.comments = cm.length; patchCard(p); } renderComments(); })
       .catch((e) => { $("csList").innerHTML = `<div class="empty"><b>Не удалось загрузить</b>${esc(e.message)}<br><button class="btn btn-main mt12" id="csRetry">Повторить</button></div>`; $("csRetry").onclick = () => openComments(id); });
   }
-  function closeComments() { $("csBg").classList.remove("on"); $("csheet").classList.remove("on"); document.body.classList.remove("cs-open"); $("csIn").blur(); CS.postId = null; $("csheet").style.transform = ""; }
+  function closeComments() { if (CS.postId && CS.t0) RecSig.comments(CS.postId, Date.now() - CS.t0); CS.t0 = 0; $("csBg").classList.remove("on"); $("csheet").classList.remove("on"); document.body.classList.remove("cs-open"); $("csIn").blur(); CS.postId = null; $("csheet").style.transform = ""; }
   function cmHtml(c, reply) {
     const own = user && user.id === c.user_id;
     const acts = c._state === "failed" ? `<button data-retry="${c.id}" class="red">⚠ Не отправлено · Повторить</button><button data-drop="${c.id}">Удалить</button>`

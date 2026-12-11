@@ -18,12 +18,12 @@
   function ssSet(st) {
     const sh = $("statSheet"), bk = $("ssBack");
     if (!st) {
-      sh.classList.remove("half", "full", "dragging"); sh.style.translate = ""; bk.classList.remove("on"); ssState = null;
+      sh.classList.remove("ss-half", "ss-full", "dragging"); sh.style.translate = ""; bk.classList.remove("on"); ssState = null;
       setTimeout(() => { if (!ssState) { sh.hidden = true; bk.hidden = true; } }, 260);
       document.body.classList.remove("ss-open"); return;
     }
     sh.hidden = false; bk.hidden = false; document.body.classList.add("ss-open");
-    requestAnimationFrame(() => { sh.classList.toggle("half", st === "half"); sh.classList.toggle("full", st === "full"); bk.classList.add("on"); });
+    requestAnimationFrame(() => { sh.classList.toggle("ss-half", st === "half"); sh.classList.toggle("ss-full", st === "full"); bk.classList.add("on"); });
     ssState = st; if (st === "full") requestAnimationFrame(drawChart);
   }
   async function openStats(id) {
@@ -119,7 +119,7 @@
     const pc = (v) => (sum ? Math.round(((v || 0) / sum) * 100) : 0);
     // вовлеченность: (лайки + комментарии + отправки + сохранения) / просмотры за тот же период
     const acts = (d.likes || 0) + (d.comments || 0) + (d.shares || 0) + (d.saves || 0);
-    const er = d.views ? ((acts / d.views) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : "—";
+    const er = d.views ? ((acts / d.views) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : "0%";
     const job = d.category === "job", meet = d.joins != null;
     const mini = (ic, col, v, lab) => `<div class="ss-m" style="--c:${col}"><span class="st-ic">${ST_IC[ic]}</span><b>${nfmt(v)}</b><small>${lab}</small></div>`;
     const big = (ic, col, v, lab) => `<div class="ss-b" style="--c:${col}"><span class="st-ic">${ST_IC[ic]}</span><b>${v}</b><small>${lab}</small></div>`;
@@ -129,7 +129,7 @@
       <div class="st-cap" title="Все показатели — за этот период">${rangeLabel(d.series)}</div>
       <div class="ss-row2">${big("eye", "#a855f7", nfmt(d.views), "Просмотры")}${big("ppl", "#3da5ff", nfmt(d.reach), "Уникальные зрители")}</div>
       <div class="ss-four">${mini("heart", "#ff4d8d", d.likes, "Лайки")}${mini("cmt", "#3da5ff", d.comments, job ? "Отклики" : "Комменты")}${mini("send", "#ffb020", d.shares, "Отправки")}${mini("save", "#2bd47d", d.saves, "Сохранили")}</div>
-      <div class="ss-row2">${meet ? big("ppl", "#a63cff", nfmt(d.joins), "Присоединились") : ""}<div class="ss-b ss-er${meet ? "" : " wide"}" style="--c:#ff9a6b" title="(лайки + комментарии + отправки + сохранения) / просмотры"><span class="st-ic">${ST_IC.bolt}</span><b>${er}</b><small>Вовлеченность</small>${d.views ? `<small class="ss-er-n">${nfmt(acts)} ${actsWord(acts)} на ${nfmt(d.views)} ${viewsWord(d.views)}</small>` : ""}</div></div>
+      <div class="ss-row2">${meet ? big("ppl", "#a63cff", nfmt(d.joins), "Присоединились") : ""}<div class="ss-b ss-er${meet ? "" : " wide"}" style="--c:#ff9a6b" title="(лайки + комментарии + отправки + сохранения) / просмотры"><span class="st-ic">${ST_IC.bolt}</span><b>${er}</b><small>Вовлеченность</small>${d.views ? `<small class="ss-er-n">${nfmt(acts)} ${actsWord(acts)} на ${nfmt(d.views)} ${viewsWord(d.views)}</small>` : '<small class="ss-er-n">появится после первых просмотров</small>'}</div></div>
       <div class="ss-sec"><div class="ss-h"><span>Динамика просмотров</span>${d.views ? `<small>Пик: ${nfmt(pk.views)}</small>` : ""}</div>${d.views ? chartHtml(d) : '<div class="st-empty">Пока нет просмотров за этот период</div>'}</div>
       <div class="ss-sec"><div class="ss-h"><span>Источники просмотров</span></div>${sum ? `<div class="ss-stack">${SRC.map(([k, , c]) => (src[k] ? `<i style="flex:${src[k]};background:${c}"></i>` : "")).join("")}</div>
         <div class="ss-leg">${SRC.map(([k, n, c]) => `<div><span><i style="background:${c}"></i>${n}</span><b>${pc(src[k])}%</b></div>`).join("")}</div>` : '<div class="st-empty">Появятся, когда публикацию начнут смотреть</div>'}</div>

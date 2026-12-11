@@ -104,6 +104,7 @@
         // просмотр: 3 секунды видимого воспроизведения, один раз за сутки на зрителя (сервер считает уникальных)
         if (!v.paused && lastT != null && v.currentTime > lastT) watched += Math.min(1, v.currentTime - lastT);
         lastT = v.currentTime;
+        if (isFinite(v.duration) && v.duration > 0 && !v.paused) RecSig.video(box, v.currentTime / v.duration);
         const mid = box.dataset.mid; if (mid && watched >= 3 && !this.seen.has(mid)) { this.seen.add(mid); api.mediaView(mid, watched).catch(() => {}); }
       });
       v.addEventListener("loadedmetadata", upd);

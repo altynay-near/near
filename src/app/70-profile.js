@@ -170,8 +170,10 @@
         <div class="srow"><span class="si">🟢</span><span class="st2"><b>Показывать, когда я был(а) в сети</b><small>если выключить, вы тоже не будете видеть статус других</small></span>${tg("show_seen", user.show_seen !== false)}</div>
         <div class="srow"><span class="si">🎯</span><span class="st2"><b>Скрывать точное место в новых публикациях</b><small>метка смещается примерно на 200 м</small></span>${tg("fuzz_default", prefs.fuzz_default ?? true)}</div>
         ${row("sBlocked", "🚫", "Заблокированные", "")}
-        ${row("sHidden", "🙈", "Скрытые публикации", hiddenPosts.size ? hiddenPosts.size + " скрыто · нажмите, чтобы вернуть все" : "нет скрытых", "")}</div>
-        <div class="srow"><span class="si">📊</span><span class="st2"><b>Анонимная статистика</b><small>помогает улучшать NEAR: без email, текстов и точного места</small></span>${tg("stats", Obs.on())}</div>
+        <div class="srow"><span class="si">✨</span><span class="st2"><b>Персональные рекомендации</b><small>учитывать, что вы читаете, сохраняете и пропускаете. Если выключить, действия перестанут собираться</small></span>${tg("rec_personal", RecSig.personal)}</div>
+        ${row("sRecReset", "♻️", "Сбросить рекомендации", "удалить историю действий и профиль интересов", "")}
+        ${row("sHidden", "🙈", "Скрытые публикации", hiddenPosts.size ? hiddenPosts.size + " скрыто · нажмите, чтобы вернуть все" : "нет скрытых", "")}
+        <div class="srow"><span class="si">📊</span><span class="st2"><b>Анонимная статистика</b><small>помогает улучшать NEAR: без email, текстов и точного места</small></span>${tg("stats", Obs.on())}</div></div>
       ${pushSection()}
       <div class="sgrp"><div class="sg-t">Уведомления в приложении</div>${notif}
         <div class="s-note">Звуки и сигналы — пока NEAR открыт. Уведомления на заблокированный телефон — в разделе выше.</div></div>
@@ -214,7 +216,11 @@
     });
     bindPushSection();
     on("sBlocked", blockedSheet); on("sRules", showRules); on("sPriv", showPrivacy); on("sOnb", () => maybeOnboard(true)); on("sReset", resetDemo);
-    on("sHidden", () => { if (!hiddenPosts.size) return; hiddenPosts.clear(); saveHidden(); renderSettings(); feedDirty = true; toast("Скрытые публикации снова в ленте"); });
+    on("sRecReset", async () => {
+      if (!(await confirmSheet("Сбросить рекомендации?", "Удалим историю ваших действий с публикациями и сформированный профиль интересов. Скрытые публикации останутся скрытыми, подписки не изменятся.", "Сбросить", true))) return;
+      try { RecSig.clearQueue(); await api.recReset(); toast("♻️ Рекомендации сброшены"); } catch (e) { toast(e.message); }
+    });
+    on("sHidden", () => { if (!hiddenPosts.size) return; hiddenPosts.clear(); saveHidden(); if (api.recUnhideAll) api.recUnhideAll().catch(() => {}); renderSettings(); feedDirty = true; toast("Скрытые публикации снова в ленте"); });
     on("sHelp", () => { if (CFG.SUPPORT_EMAIL) location.href = "mailto:" + CFG.SUPPORT_EMAIL + "?subject=" + encodeURIComponent("NEAR: вопрос"); else toast("Пока поддержка через модераторов: нажмите ⚑ на любой публикации"); });
     on("sAll", async () => { if (!(await confirmSheet("Выйти на всех устройствах?", "Сеансы на всех телефонах и компьютерах завершатся. Войти можно будет снова.", "Выйти везде", true))) return; try { const was = user.id; Conv.unsub(); await api.signOutAll(); user = null; Cache.wipe(was); cache.clear(); onUserChange(); hist = []; go("v-feed", false); toast("Вы вышли на всех устройствах"); } catch (e) { toast(e.message); } });
     on("sMod", () => go("sv-mod")); on("sSec", () => Shield.center()); on("sShield", () => ShieldAdmin.open());
@@ -223,6 +229,11 @@
       const k = t.dataset.tg, val = !t.classList.contains("on"); t.classList.toggle("on", val);
       if (k === "show_seen") { try { user = await api.updateProfile({ show_seen: val }); toast(val ? "Статус \"в сети\" виден соседям" : "Статус \"в сети\" скрыт"); } catch (e) { t.classList.toggle("on", !val); toast(e.message); } return; }
       if (k === "stats") { try { localStorage.setItem("near_stats", val ? "1" : "0"); } catch (e) {} return; }
+      if (k === "rec_personal") {
+        try { await api.recSetPersonal(val); RecSig.setPersonal(val); toast(val ? "Персональные рекомендации включены" : "Персональные рекомендации выключены. Действия больше не собираются"); }
+        catch (e) { t.classList.toggle("on", !val); toast(e.message); }
+        return;
+      }
       if (k === "v_subs") { t.classList.remove("on"); toast("Субтитры появятся в следующем обновлении"); return; }
       prefs[k] = val; savePrefs();
       if (k === "sound" && val) Sound.play("notif");

@@ -170,22 +170,199 @@
     try { const n = await api.unreadCount(); $("bellBadge").textContent = n > 9 ? "9+" : n; $("bellBadge").classList.toggle("hidden", !n); } catch (e) {}
   }
   $("bellBtn").onclick = () => { if (!requireAuth("Войдите, чтобы видеть уведомления", { t: "notif" })) return; go("sv-notif"); };
+  /* v16.8: уведомления — компактно, как в Instagram и Threads, в цветах NEAR.
+     Аватар 44 px + значок действия, текст до трех строк, превью публикации 48 px, точка — непрочитанное.
+     Разделы "Сегодня / Вчера / На этой неделе / Ранее"; лайки и участники одной публикации — одной строкой.
+     Нажатие: лайк и встреча — публикация, комментарий — сам комментарий, подписка — профиль,
+     статистика — окно аналитики, модерация — причина. Свайп влево: прочитать или удалить
+     (удаляется только уведомление, сам лайк, комментарий и публикация остаются). */
+  const NF_C = { pink: "#ff4d8d", blue: "#3da5ff", violet: "#a855f7", green: "#2bd47d", orange: "#ffa53d", red: "#ff4d5e" };
+  const NF_SVG = {
+    heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.5 3 5 6.6 5c2.1 0 3.7 1.2 4.4 2.6h2C13.7 6.2 15.3 5 17.4 5 21 5 23.1 8.5 21.6 11.8 19.5 16.4 12 21 12 21z"/></svg>',
+    cmt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>',
+    ppl: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="4"/><path d="M1 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5z"/><circle cx="18" cy="9" r="3"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4.5"/><path d="M3 22c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="m5 12 5 5 9-10"/></svg>',
+    trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>',
+    cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="15.5" cy="15.5" r="2.5"/></svg>',
+    bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+  };
+  // тип → цвет, значок, раздел (что открывать)
+  const NF_T = {
+    like: ["pink", "heart", "post"], likes: ["pink", "heart", "post"],
+    comment: ["blue", "cmt", "cmt"], comments: ["blue", "cmt", "cmt"], reply: ["blue", "cmt", "cmt"],
+    join: ["violet", "ppl", "post"], event_members: ["violet", "ppl", "post"],
+    follow: ["green", "user", "user"], friend_accept: ["green", "user", "user"],
+    post_hidden: ["red", "shield", "mod"], media: ["red", "shield", "mod"], appeal: ["red", "shield", "mod"], sos_closed: ["green", "check", "post"],
+    stats_popular: ["violet", "trend", "stats"], event_soon: ["violet", "cal", "post"], event_full: ["violet", "ppl", "post"],
+    job_interest: ["green", "bag", "post"], deal_expiring: ["orange", "clock", "post"]
+  };
+  const NF_SMART = { stats_popular: "Ваша публикация набирает популярность", event_soon: "Скоро начнется встреча", event_full: "Все места на встречу заняты", job_interest: "Вашей вакансией заинтересовались", deal_expiring: "Срок вашей акции скоро истекает" };
+  const NF_GROUP = new Set(["like", "likes", "join", "event_members"]);
+  // фильтры вверху: все / комментарии / оценки / встречи
+  const NF_F = { all: null, cmt: ["comment", "comments", "reply"], like: ["like", "likes"], meet: ["join", "event_members", "event_soon", "event_full"] };
+  let nfData = [], nfGroups = [], nfPosts = new Map(), nfFilter = "all";
+  function nfSection(iso) {
+    const d = new Date(iso), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day(now) - day(d)) / 864e5);
+    return diff <= 0 ? "Сегодня" : diff === 1 ? "Вчера" : diff < 7 ? "На этой неделе" : "Ранее";
+  }
+  const nfShort = (iso) => { const s = (Date.now() - new Date(iso)) / 1000; return s < 60 ? "сейчас" : s < 3600 ? Math.floor(s / 60) + " мин" : s < 86400 ? Math.floor(s / 3600) + " ч" : s < 7 * 86400 ? Math.floor(s / 86400) + " д" : new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", ""); };
+  const nfQuote = (p) => { const t = p ? (p.text || "").split("\n")[0].trim() : ""; return t ? `"${esc(t.length > 32 ? t.slice(0, 32).trim() + "…" : t)}"` : "публикации"; };
+  // текст комментария: после первого ":" (старые и новые тексты сервера)
+  const nfBody = (n) => { const i = (n.text || "").indexOf(":"); return i >= 0 ? n.text.slice(i + 1).trim() : ""; };
+  function nfThumb(p) {
+    if (!p) return "";
+    const m = (p.media || []).find((x) => !x.state || x.state === "approved"), c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff4d5e" : c.c;
+    const src = m && (m.type === "video" ? m.poster || m.thumb : m.thumb || m.url);
+    return src && !shieldFor(m, p.user_id) ? `<span class="nf-th"><img src="${esc(src)}" alt="" loading="lazy"></span>`
+      : `<span class="nf-th nf-tile" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}</span>`;
+  }
+  const nfAgo = (iso) => { const t = nfShort(iso); return t === "сейчас" ? "только что" : / (мин|ч|д)$/.test(t) ? t + " назад" : t; };
+  const nfTitle = (p) => (p ? (p.text || "").split("\n")[0].trim() : "");
+  const nfNum = (v) => Number(v || 0).toLocaleString("ru-RU");
+  const nfWhen = (iso) => {
+    const d = new Date(iso), now = new Date(), same = (x, y) => x.toDateString() === y.toDateString(), tm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Almaty" });
+    return same(d, now) ? "сегодня в " + tm : same(d, new Date(now.getTime() + 864e5)) ? "завтра в " + tm : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) + " в " + tm;
+  };
+  // что написать в каждой строке: без окончаний "(а)", содержание комментария не сокращаем
+  function nfLines(n, p, many) {
+    const t = nfTitle(p), body = nfBody(n), m = n.meta || {};
+    switch (n.type) {
+      case "like": case "likes": return [many ? "Оценили вашу публикацию" : "Новый лайк вашей публикации", t];
+      case "comment": case "comments": return ["Новый комментарий", body ? `"${body}"` : t, !!body];
+      case "reply": return ["Ответ на ваш комментарий", body ? `"${body}"` : t, !!body];
+      case "join": case "event_members": return [many ? "Новые участники вашей встречи" : "Новый участник вашей встречи", t];
+      case "follow": return ["Новый подписчик", ""];
+      case "friend_accept": return ["Теперь вы друзья", ""];
+      case "stats_popular": return [m.views ? `${nfNum(m.views)} ${plural(+m.views, "просмотр", "просмотра", "просмотров")} за сутки` : body, t];
+      case "event_soon": return [m.starts_at ? "Начало " + nfWhen(m.starts_at) : body, t];
+      case "event_full": return [m.capacity ? `${m.going} из ${m.capacity} участников` : body, t];
+      case "job_interest": return [m.chats ? `${m.chats} ${plural(+m.chats, "человек начал", "человека начали", "человек начали")} общение` : body, t];
+      case "deal_expiring": return [m.expires_at ? "Действует до " + nfWhen(m.expires_at).replace(/^(сегодня|завтра) в/, "$1,") : body, t];
+      default: return [n.text || "", ""];
+    }
+  }
+  function nfRow(n, posts) {
+    const [ck, ic, act] = NF_T[n.type] || ["violet", "", "post"], col = NF_C[ck];
+    const p = posts.get(n.post_id), smart = NF_SMART[n.type], sys = !smart && !n.actor_id && !(n.actor && n.actor.id);
+    const actors = []; [n, ...n.more].forEach((x) => { const a = x.actor || {}; if (!actors.some((y) => y.id === a.id && y.name === a.name)) actors.push(a); });
+    const a0 = actors[0] || { name: "NEAR" }, many = actors.length > 1;
+    // буква аватара — по тому же имени, что написано рядом (@ник)
+    const face1 = (a) => ava({ ...a, name: a.nickname || a.name });
+    const handle = (a) => esc(a.nickname ? "@" + a.nickname : a.name || "NEAR");
+    let face, head;
+    if (smart) { face = `<span class="nf-ic" style="--c:${col}">${NF_SVG[ic]}</span>`; head = smart; }
+    else if (sys) { face = `<span class="nf-ic" style="--c:${col}">${NF_SVG[ic] || NF_SVG.shield}</span>`; head = "NEAR"; }
+    else { face = (many ? `<span class="nf-stack">${face1(actors[1])}${face1(a0)}</span>` : face1(a0)) + (ic ? `<i class="nf-b" style="--c:${col}">${NF_SVG[ic]}</i>` : ""); head = many ? `${handle(a0)} и еще ${actors.length - 1}` : handle(a0); }
+    const [l2, l3, isQuote] = nfLines(n, p, many);
+    const m0 = p && (p.media || []).find((x) => !x.state || x.state === "approved"), hasPic = m0 && (m0.type === "video" ? m0.poster || m0.thumb : m0.thumb || m0.url);
+    const ids = [n.id, ...n.more.map((x) => x.id)].join(",");
+    const nb = n.read ? 1 : 2;
+    return `<div class="nf-w" data-ids="${ids}" style="--nb:${nb}"><div class="nf-acts">${n.read ? "" : `<button type="button" data-nfread aria-label="Прочитать"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 13 4 4 8-9M10 15l2 2 9-10"/></svg>Прочитать</button>`}<button type="button" class="del" data-nfdel aria-label="Удалить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>Удалить</button></div>
+      <button type="button" class="nf${n.read ? "" : " unread"}" data-act="${act}" data-post="${n.post_id || ""}" data-user="${(act === "user" && (a0.id || n.actor_id)) || ""}" data-cid="${esc((n.meta && n.meta.comment_id) || "")}">
+        <span class="nf-face"${a0.id && !sys && !smart ? ` data-face="${a0.id}"` : ""}>${face}</span>
+        <span class="nf-t"><b class="nf-1${smart ? " sm" : ""}" translate="no">${head}</b>${l2 ? `<span class="nf-2${sys ? " sys" : ""}">${esc(l2)}</span>` : ""}${l3 ? `<span class="nf-3${isQuote ? " q" : ""}">${esc(l3)}</span>` : ""}<time>${nfAgo(n.created_at)}</time></span>
+        ${hasPic ? nfThumb(p) : ""}${n.read ? (hasPic ? "" : '<i class="nf-chev" aria-hidden="true">›</i>') : '<i class="nf-dot" aria-label="Не прочитано"></i>'}</button></div>`;
+  }
   async function renderNotifs() {
+    if (typeof nfFlush === "function") nfFlush();
     $("nfList").innerHTML = '<div class="spin"></div>';
     try {
-      // v15.2: старые заявки в друзья скрыты; подписки и взаимные подписки показываем
       const list = (await api.notifications()).filter((n) => n.type !== "friend_request");
-      const unread = list.filter((n) => !n.read).length;
-      $("nfSub").textContent = unread ? unread + " новых" : "все прочитано";
-      const ic = { like: "♥", likes: "♥", comment: "💬", comments: "💬", join: "🎉", event_members: "🎉", friend_request: "👋", friend_accept: "🤝", follow: "👤", post_hidden: "🛡", sos_closed: "✅", appeal: "⚖️", reply: "↩️" };
-      // группировка: лайки и участники одной публикации — одной строкой ("Айгерим и еще 2")
-      const GROUP = new Set(["like", "likes", "join", "event_members"]), groups = [];
-      list.forEach((n) => { const g = GROUP.has(n.type) && n.post_id && groups.find((x) => x.type === n.type && x.post_id === n.post_id); if (g) { g.more.push(n); if (!n.read) g.read = false; } else groups.push({ ...n, more: [] }); });
-      $("nfList").innerHTML = groups.length ? groups.map((n) => { const names = [...new Set([n.actor.name, ...n.more.map((x) => x.actor.name)])];
-        const who = names.length > 1 ? `${esc(names[0])} и еще ${names.length - 1}` : esc(names[0]);
-        return `<button class="res${n.read ? "" : " unread"}" data-post="${n.post_id || ""}" data-actor="${/^(friend|follow)/.test(n.type || "") ? (n.actor && n.actor.id) || n.actor_id || "" : ""}"><span class="e">${ic[n.type] || "🔔"}</span><div><b translate="no">${who}</b><span>${esc(n.text || "")} · ${timeAgo(n.created_at)}</span></div></button>`; }).join("")
-        : '<div class="empty"><b>Уведомлений пока нет</b>Здесь появятся лайки, комментарии и участники ваших событий</div>';
-      if (unread) { await api.markNotificationsRead(); refreshBadge(); }
+      nfData = list;
+      const groups = [];
+      list.forEach((n) => { const g = NF_GROUP.has(n.type) && n.post_id && groups.find((x) => x.type === n.type && x.post_id === n.post_id && nfSection(x.created_at) === nfSection(n.created_at)); if (g) { g.more.push(n); if (!n.read) g.read = false; } else groups.push({ ...n, more: [] }); });
+      const posts = new Map();
+      try { (await (api.postBriefs ? api.postBriefs(groups.map((g) => g.post_id)) : [])).forEach((p) => { posts.set(p.id, p); if (!cache.get(p.id)) cache.set(p.id, p); }); } catch (e) {}
+      groups.forEach((g) => { g.unread = !g.read || g.more.some((x) => !x.read); g.read = !g.unread; });
+      nfGroups = groups; nfPosts = posts;
+      nfDraw();
     } catch (e) { $("nfList").innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}</div>`; }
   }
-  $("nfList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; if (b.dataset.actor) { if (b.dataset.actor) openUser(b.dataset.actor); return; } if (b.dataset.post) openPost(b.dataset.post); };
+  function nfDraw() {
+    const f = NF_F[nfFilter], list = nfGroups.filter((g) => !g.gone && (!f || f.includes(g.type)));
+    qa("[data-nff]").forEach((b) => { const on = b.dataset.nff === nfFilter; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    let sec = "";
+    $("nfList").innerHTML = list.length ? list.map((n) => { const s0 = nfSection(n.created_at), h = s0 !== sec ? `<div class="nf-sec">${(sec = s0)}</div>` : ""; return h + nfRow(n, nfPosts); }).join("")
+      : nfGroups.length ? '<div class="empty"><b>Здесь пока пусто</b>В этом разделе уведомлений нет</div>'
+      : '<div class="empty"><b>Уведомлений пока нет</b>Здесь появятся лайки, комментарии и участники ваших событий</div>';
+    nfCount();
+  }
+  qa("[data-nff]").forEach((b) => (b.onclick = () => { nfFlush(); nfFilter = b.dataset.nff; nfDraw(); }));
+  const nfGroupOf = (w) => nfGroups.find((g) => [g.id, ...g.more.map((x) => x.id)].join(",") === w.dataset.ids);
+  function nfCount(drop) {
+    const k = nfGroups.filter((g) => !g.gone && g.unread).length;
+    if (drop) { const bb = $("bellBadge"), cur0 = parseInt(bb.textContent, 10) || 0, v = Math.max(0, cur0 - drop); bb.textContent = v > 9 ? "9+" : v; bb.classList.toggle("hidden", !v); }
+    $("nfSub").textContent = k ? k + " " + plural(k, "новое", "новых", "новых") : "все прочитано";
+    $("nfAll").hidden = !k;
+  }
+  function nfMarkRead(w, on = true) {
+    const ids = w.dataset.ids.split(","), b = w.querySelector(".nf");
+    const was = b.classList.contains("unread"); b.classList.toggle("unread", !on); const g0 = nfGroupOf(w); if (g0 && on) { g0.unread = false; g0.read = true; }
+    const ch = b.querySelector(".nf-chev"); if (on && !b.querySelector(".nf-th") && !ch) b.insertAdjacentHTML("beforeend", '<i class="nf-chev" aria-hidden="true">›</i>'); const d = b.querySelector(".nf-dot"); if (on && d) d.remove();
+    const rb = w.querySelector("[data-nfread]"); if (on && rb) { rb.remove(); w.style.setProperty("--nb", 1); }
+    nfCount(on && was ? ids.length : 0);
+    if (on) api.notifRead(ids).then(refreshBadge).catch(() => {});
+  }
+  $("nfAll").onclick = async () => { nfGroups.forEach((g) => { g.unread = false; g.read = true; }); qa(".nf-w", $("nfList")).forEach((w) => { const b = w.querySelector(".nf"); b.classList.remove("unread"); const d = b.querySelector(".nf-dot"); if (d) d.remove(); const rb = w.querySelector("[data-nfread]"); if (rb) { rb.remove(); w.style.setProperty("--nb", 1); } }); $("bellBadge").classList.add("hidden"); nfCount(); try { await api.notifRead(null); } catch (e) {} refreshBadge(); };
+  async function nfOpen(b) {
+    const act = b.dataset.act, pid = b.dataset.post;
+    if (act === "user" && b.dataset.user) return openUser(b.dataset.user);
+    if (act === "stats" && pid) { if (!cache.get(pid)) { try { const [p] = await api.postBriefs([pid]); if (p) cache.set(pid, p); } catch (e) {} } return openStats(pid); }
+    if (act === "mod") {
+      const w = b.closest(".nf-w"), n = nfData.find((x) => x.id === w.dataset.ids.split(",")[0]) || {};
+      openSheet("Почему ограничено", `<div class="nf-mod"><p>${esc(n.text || "Материал не прошел проверку правил NEAR.")}</p>${pid ? `<button type="button" class="btn btn-main" id="nfModPost">Открыть публикацию</button>` : ""}<button type="button" class="btn" id="nfModRules">Правила NEAR</button></div>`);
+      if ($("nfModPost")) $("nfModPost").onclick = () => { closeSheet(); openPost(pid); };
+      $("nfModRules").onclick = () => { closeSheet(); showRules(); };
+      return;
+    }
+    if (!pid) return;
+    if (act === "cmt") {
+      await openPost(pid, true);
+      const cid = b.dataset.cid;
+      if (cid) { for (let i = 0; i < 20; i++) { const el = $("csList").querySelector(`[data-cid="${cid}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2200); break; } await new Promise((r) => setTimeout(r, 150)); } }
+      return;
+    }
+    openPost(pid);
+  }
+  $("nfList").onclick = (e) => {
+    const w = e.target.closest(".nf-w"); if (!w) return;
+    if (e.target.closest("[data-nfdel]")) { nfDelete(w); return; }
+    if (e.target.closest("[data-nfread]")) { nfMarkRead(w, true); nfSwipe(w, 0); return; }
+    if (w.classList.contains("open")) { nfSwipe(w, 0); return; }
+    const b = w.querySelector(".nf");
+    if (b.classList.contains("unread")) nfMarkRead(w, true);
+    const f = e.target.closest("[data-face]"); if (f) return openUser(f.dataset.face);
+    nfOpen(b);
+  };
+  // удаление: строка скрывается сразу, на сервер уходит через 5 секунд, пока можно нажать "Отменить"
+  let nfUndo = null;
+  function nfFlush() { if (!nfUndo) return; const u = nfUndo; nfUndo = null; clearTimeout(u.t); $("nfUndo").classList.remove("on"); u.w.remove(); api.notifDelete(u.ids).then(refreshBadge).catch((er) => toast(er.message)); }
+  function nfDelete(w) {
+    nfFlush();
+    const ids = w.dataset.ids.split(","), unread = w.querySelector(".nf.unread") ? ids.length : 0;
+    nfSwipe(w, 0); w.classList.add("gone"); const g0 = nfGroupOf(w); if (g0) g0.gone = true;
+    nfUndo = { w, ids, unread, t: setTimeout(nfFlush, 5000) };
+    const bar = $("nfUndo"); bar.classList.remove("on"); void bar.offsetWidth; bar.classList.add("on"); nfCount(unread);
+  }
+  $("nfUndoBtn").onclick = () => { if (!nfUndo) return; const u = nfUndo; nfUndo = null; clearTimeout(u.t); $("nfUndo").classList.remove("on"); u.w.classList.remove("gone"); const g0 = nfGroupOf(u.w); if (g0) g0.gone = false; nfCount(); if (u.unread) refreshBadge(); };
+  window.addEventListener("pagehide", nfFlush);
+  // свайп влево открывает "Прочитать" и "Удалить", вправо — закрывает; открыт только один
+  function nfSwipe(w, x) { if (x < 0) x = -78 * (+getComputedStyle(w).getPropertyValue("--nb") || 1); qa(".nf-w.open", $("nfList")).forEach((o) => { if (o !== w) { o.classList.remove("open"); o.querySelector(".nf").style.transform = ""; } }); w.classList.toggle("open", x < 0); w.querySelector(".nf").style.transform = x < 0 ? `translateX(${x}px)` : ""; }
+  (function () {
+    let w = null, x0 = 0, y0 = 0, dx = 0, lock = null;
+    const list = $("nfList"); let OPEN = -144;
+    list.addEventListener("touchstart", (e) => { w = e.target.closest(".nf-w"); if (!w) return; OPEN = -78 * (+getComputedStyle(w).getPropertyValue("--nb") || 1); x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; lock = null; }, { passive: true });
+    list.addEventListener("touchmove", (e) => {
+      if (!w) return; const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+      if (lock == null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) lock = Math.abs(mx) > Math.abs(my) ? "x" : "y";
+      if (lock !== "x") return;
+      dx = Math.min(0, Math.max(OPEN - 30, mx + (w.classList.contains("open") ? OPEN : 0)));
+      const b = w.querySelector(".nf"); w.classList.add("swiping"); b.style.transition = "none"; b.style.transform = `translateX(${dx}px)`;
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    list.addEventListener("touchend", () => { if (!w || lock !== "x") { w = null; return; } const b = w.querySelector(".nf"); b.style.transition = ""; const ww = w; setTimeout(() => ww.classList.remove("swiping"), 250); nfSwipe(w, dx < OPEN / 2 ? OPEN : 0); w = null; });
+  })();

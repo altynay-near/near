@@ -90,6 +90,7 @@
     if (!requireAuth("Войдите, чтобы писать друзьям")) return;
     try {
       const cid = await api.dmOpen(userId);
+      RecSig.jobChat(userId);
       let info = (await api.chatList().catch(() => [])).find((c) => c.id === cid);
       if (!info) { const p = await api.getProfile(userId).catch(() => ({})); info = { id: cid, kind: "dm", title: "Личный чат", other_id: userId, other_nick: p.nickname || p.name, other_avatar: p.avatar_url, other_seen: p.last_seen_at, friend: true }; }
       await openConv(cid, { info });

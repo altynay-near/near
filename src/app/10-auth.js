@@ -189,7 +189,7 @@
     onUserChange(); runIntent(); setTimeout(promptReviews, 1500);
   }
   function onUserChange() {
-    loadHidden(); loadPrefs(); profCounts = null; Push.lastLoc = null; Push.sync(true); pushInvite(); guestBar(); chatSeen = -1;
+    loadHidden(); loadPrefs(); RecSig.refresh(); profCounts = null; Push.lastLoc = null; Push.sync(true); pushInvite(); guestBar(); chatSeen = -1;
     if (api) Live.start();
     feedDirty = true; wide = null; loadFeed(); refreshBadge(); refreshChatBadge(); if (cur() === "v-prof") renderProfile(); if (cur() === "v-chats") renderChats();
     if (mapReady) loadMapPosts();

@@ -1,5 +1,5 @@
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.7";
+  const APP_VERSION = "16.8";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -29,7 +29,7 @@ const CFG = window.NEAR_CONFIG || {};
     a = a || {};
     return a.avatar_url
       ? `<span class="ava"><img src="${esc(a.avatar_url)}" alt=""></span>`
-      : `<span class="ava" style="background:${color}22;color:${color}">${esc(initial(a.name))}</span>`;
+      : `<span class="ava" style="background:${color}22;color:${color}">${esc(initial(a.nickname || a.name))}</span>`;   // буква — по @нику, который виден рядом
   }
   /* ---------- язык и тема ---------- */
   const I18N = window.NEAR_I18N || { lang: "ru", locale: () => LOC(), t: (x) => x, start() {}, setLang() {} };
@@ -143,7 +143,7 @@ const CFG = window.NEAR_CONFIG || {};
     document.body.classList.toggle("picking", id === "sv-pick"); document.body.classList.toggle("creating", id === "v-create"); document.body.classList.toggle("in-post", id === "sv-post"); document.body.classList.toggle("in-conv", id === "sv-conv");
     // чат открыт на экране переписки или во вкладке "Общий чат" — иначе отписываемся
     if (id !== "sv-conv" && !(id === "v-chats" && chTab === "general")) { convId = null; Conv.unsub(); stopRec(true); }
-    document.body.classList.toggle("in-chats", id === "v-chats");
+    document.body.classList.toggle("in-chats", id === "v-chats"); document.body.classList.toggle("in-notif", id === "sv-notif");
     const tab = TABS.includes(id) ? id : null;
     if (tab) qa(".tb,.tb-plus").forEach((x) => x.classList.toggle("on", x.dataset.v === tab));
     onEnter(id);

@@ -83,7 +83,7 @@
     I18N.start();
     try {
       if (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && CFG.ENV !== "demo" && !window.supabase) await loadScript("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js");
-      user = await N.start(); api = N.api; loadHidden(); loadPrefs();
+      user = await N.start(); api = N.api; loadHidden(); loadPrefs(); RecSig.refresh();
     } catch (e) { fatal(/^(load|timeout) /.test(e.message) ? "Не удалось подключиться к серверу. Проверьте интернет и попробуйте снова." : N.ruError(e)); return; }
     if (api.mode === "local") $("demoStrip").classList.remove("hidden");
     hideDemoSections();
