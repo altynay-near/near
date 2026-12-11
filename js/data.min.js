@@ -71,7 +71,8 @@
 
   /* Сжатие фото перед загрузкой: до 1600 px по длинной стороне, JPEG 82% */
   // сжатие фото; withDims: вернуть еще ширину и высоту
-  async function compressImage(file, maxSide = 1600, quality = 0.82, withDims = false) {
+  // crop = { r: высота/ширина кадра, fx, fy: 0..1 — какая часть фото остается в кадре (как object-position) }
+  async function compressImage(file, maxSide = 1600, quality = 0.82, withDims = false, crop = null) {
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((res, rej) => {
@@ -80,17 +81,25 @@
         i.onerror = () => rej(new Error("Не удалось прочитать фото. Попробуйте JPG или PNG."));
         i.src = url;
       });
-      const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-      const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      // кадр по выбранному формату: обрезаем лишнее так же, как показывает превью
+      let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+      if (crop && crop.r > 0) {
+        const r0 = sh / sw, fx = Math.min(1, Math.max(0, crop.fx == null ? 0.5 : crop.fx)), fy = Math.min(1, Math.max(0, crop.fy == null ? 0.5 : crop.fy));
+        if (r0 > crop.r * 1.005) { const nh = Math.round(sw * crop.r); sy = Math.round((sh - nh) * fy); sh = nh; }
+        else if (r0 < crop.r / 1.005) { const nw = Math.round(sh / crop.r); sx = Math.round((sw - nw) * fx); sw = nw; }
+      }
+      const k = Math.min(1, maxSide / Math.max(sw, sh));
+      const w = Math.round(sw * k), h = Math.round(sh * k);
       const c = document.createElement("canvas");
       c.width = w; c.height = h;
-      c.getContext("2d").drawImage(img, 0, 0, w, h);
+      c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
       const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", quality));
       return withDims ? { blob, w, h } : blob;
     } finally {
       URL.revokeObjectURL(url);
     }
   }
+  const cropOf = (e) => (e && e.crop && e.crop.r > 0 ? e.crop : null);
   const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 
   // видео: размеры, длительность и обложка (кадр на 0.5 сек). Заодно проверяем, что браузер умеет его воспроизвести
@@ -820,6 +829,14 @@
       },
       // лента порциями: sort = new (курсор {ts, id}), near (курсор {d, id}), top (курсор {o})
       async postSeen(items) { window.__seenLog = (window.__seenLog || []).concat(items || []); return (items || []).length; },
+      // v16.8: сигналы для рекомендаций (демо: только журнал в памяти, сервер не участвует)
+      async recTrack(items) { window.__recLog = (window.__recLog || []).concat(items || []); return { imps: 0, events: (items || []).length }; },
+      async recPrefs() { const u = me(); db.recPrefs = db.recPrefs || {}; return { personal: u ? db.recPrefs[u.id] !== false : false, algo: "v1", collect: true, client: { read_s: 10, read_max_s: 300, cm_read_s: 8, skip_ms: 800, imp_ratio: 0.3, flush_ms: 4000 } }; },
+      async recSetPersonal(on) { const u = need(); db.recPrefs = db.recPrefs || {}; db.recPrefs[u.id] = !!on; save(); return !!on; },
+      async recReset() { need(); const n = (window.__recLog || []).length; window.__recLog = []; return n; },
+      async recHide(id, on = true) { const u = need(); db.recHidden = (db.recHidden || []).filter((x) => !(x.u === u.id && x.p === id)); if (on) db.recHidden.push({ u: u.id, p: id }); save(); return !!on; },
+      async recHiddenList() { const u = me(); return u ? (db.recHidden || []).filter((x) => x.u === u.id).map((x) => x.p) : []; },
+      async recUnhideAll() { const u = need(); const n = (db.recHidden || []).filter((x) => x.u === u.id).length; db.recHidden = (db.recHidden || []).filter((x) => x.u !== u.id); save(); return n; },
       async postInsights(id, days) {
         const u = need(), p = db.posts.find((x) => x.id === id); if (!p) throw new Error("Публикация не найдена");
         if (p.user_id !== u.id) throw new Error("Статистика доступна только автору");
@@ -868,7 +885,7 @@
         const by = {}; list.forEach((p) => (by[p.category] = (by[p.category] || 0) + 1)); return by;
       },
       async getPost(id) { const p = db.posts.find((x) => x.id === id && x.status !== "deleted"); if (!p) throw new Error("Публикация удалена или не найдена"); return shape(p); },
-      async createPost({ category, text, lat, lng, files = [], event, exact = false, is_sos = false, edits }, onProgress = () => {}) {
+      async createPost({ category, text, lat, lng, files = [], event, exact = false, is_sos = false, edits, validUntil, jobKind }, onProgress = () => {}) {
         const u = need();
         const cl = cleanOrThrow(String(text || ""), "post");
         if (!CATS[category]) throw new Error("Выберите тип публикации");
@@ -889,14 +906,16 @@
             continue;
           }
           onProgress(`Сжимаем фото ${i + 1} из ${files.length}...`, i / files.length);
-          const full = await compressImage(files[i], 1080, 0.72, true);
-          media.push({ id: uid(), post_id: id, url: await blobToDataURL(full.blob), thumb: await blobToDataURL(await compressImage(files[i], 360, 0.7)), w: full.w, h: full.h, type: "image" });
+          const cp = cropOf(edits && edits[i]);
+          const full = await compressImage(files[i], 1080, 0.72, true, cp);
+          media.push({ id: uid(), post_id: id, url: await blobToDataURL(full.blob), thumb: await blobToDataURL(await compressImage(files[i], 360, 0.7, false, cp)), w: full.w, h: full.h, type: "image" });
         }
         if (u.banned) throw new Error("Аккаунт заблокирован модератором");
         const ttl = is_sos ? 3 * 3600e3 : category === "incident" ? 86400e3 : 0;
         const waiting = media.some((m) => m.state === "processing") || cl.verdict === "hold";
         db.posts.push({ id, user_id: u.id, category, text: cl.text.trim().slice(0, 1000), lat, lng, status: waiting ? "draft" : "active", created_at: t, updated_at: t, is_sos: !!is_sos, exact: !!exact,
-          expires_at: ttl ? new Date(Date.now() + ttl).toISOString() : null });
+          expires_at: category === "deal" && validUntil ? validUntil : ttl ? new Date(Date.now() + ttl).toISOString() : null,
+          valid_until: category === "deal" ? validUntil || null : null, job_kind: category === "job" ? jobKind || "hire" : null });
         db.media.push(...media);
         if (event && event.starts_at) {
           const ev = { post_id: id, starts_at: event.starts_at, ends_at: event.ends_at || null, capacity: event.capacity || null, host_id: u.id, status: "scheduled", meet_cat: category === "meetup" ? event.meet_cat || "other" : null };
@@ -919,13 +938,15 @@
           const kind = validateFile(files[i]);
           if (kind === "video") { const meta = await probeVideo(files[i]).catch(() => ({})); const m = { id: uid(), post_id: postId, url: URL.createObjectURL(files[i]), type: "video", state: "processing", w: meta.w || null, h: meta.h || null, duration: meta.duration || null, edit: (edits && edits[i]) || {} }; db.media.push(m); demoProcess(m); continue; }
           onProgress(`Сжимаем фото ${i + 1} из ${files.length}...`, i / files.length);
-          const full = await compressImage(files[i], 1080, 0.72, true);
-          db.media.push({ id: uid(), post_id: postId, url: await blobToDataURL(full.blob), thumb: await blobToDataURL(await compressImage(files[i], 360, 0.7)), w: full.w, h: full.h, type: "image" });
+          const cp = cropOf(edits && edits[i]);
+          const full = await compressImage(files[i], 1080, 0.72, true, cp);
+          db.media.push({ id: uid(), post_id: postId, url: await blobToDataURL(full.blob), thumb: await blobToDataURL(await compressImage(files[i], 360, 0.7, false, cp)), w: full.w, h: full.h, type: "image" });
         }
         save(); return shape(p);
       },
-      async updatePost(id, { text, category, status, event }) {
+      async updatePost(id, { text, category, status, event, validUntil, jobKind }) {
         const u = need(), p = db.posts.find((x) => x.id === id);
+        if (p && p.user_id === u.id) { if (validUntil !== undefined) p.valid_until = validUntil || null; if (jobKind) p.job_kind = jobKind; }
         if (!p || p.user_id !== u.id) throw new Error("Можно менять только свои публикации");
         if (text !== undefined) { if (!text.trim()) throw new Error("Описание не может быть пустым"); p.text = mask(text.trim().slice(0, 1000)); }
         if (category) p.category = category;
@@ -1016,9 +1037,11 @@
         const u = me(); if (!u) return [];
         return db.notifs.filter((n) => n.user_id === u.id).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50).map((n) => {
           const a = db.users.find((x) => x.id === n.actor_id);
-          return { ...n, actor: { id: n.actor_id, name: a ? a.name : (n.actor_id ? "Кто-то" : "NEAR"), avatar_url: a && a.avatar_url } };
+          return { ...n, actor: { id: n.actor_id, name: a ? a.name : (n.actor_id ? "Кто-то" : "NEAR"), nickname: a && a.nickname, avatar_url: a && a.avatar_url } };
         });
       },
+      // v16.8: короткие карточки публикаций для уведомлений (миниатюра и заголовок)
+      async postBriefs(ids) { const set = new Set(ids || []); return db.posts.filter((p) => set.has(p.id) && p.status !== "deleted").map(shape); },
 
       /* ----- профили, друзья, блокировки ----- */
       async getProfile(id) {
@@ -1226,6 +1249,8 @@
       async logError() {}, async track() {}, async reauth() {},
       async openReportsCount() { const u = me(); return u && u.is_admin ? db.reports.filter((r) => r.status === "open").length : 0; },
       async markNotificationsRead() { const u = me(); if (!u) return; db.notifs.forEach((n) => { if (n.user_id === u.id) n.read = true; }); save(); },
+      async notifRead(ids) { const u = me(); if (!u) return 0; let k = 0; db.notifs.forEach((n) => { if (n.user_id === u.id && !n.read && (!ids || ids.includes(n.id))) { n.read = true; k++; } }); save(); return k; },
+      async notifDelete(ids) { const u = me(); if (!u) return 0; const b = db.notifs.length; db.notifs = db.notifs.filter((n) => !(n.user_id === u.id && ids.includes(n.id))); save(); return b - db.notifs.length; },
       async unreadCount() { const u = me(); return u ? db.notifs.filter((n) => n.user_id === u.id && !n.read).length : 0; },
       resetDemo() { localStorage.removeItem(KEY); load(); emit("auth", null); }
     };
@@ -1604,6 +1629,23 @@
       async confirmPost(id, on) { need(); const { data, error } = await sb.rpc("post_confirm", { p_post: id, p_on: !!on }); if (error) fail(error); return data; },
       async postInsights(id, days) { const { data, error } = await sb.rpc("post_insights", { p_post: id, p_days: days || 7 }); if (error) throw new Error(error.message); return data; },
       // v16.6: прямой запрос с keepalive, чтобы пачка ушла и при закрытии страницы; ошибка — пачка остается в очереди
+      // v16.8: сигналы для рекомендаций; пользователь определяется сервером по токену
+      async recTrack(items, opt) {
+        if (!items || !items.length) return { imps: 0, events: 0 };
+        let vid = null; try { vid = localStorage.getItem("near_vid"); if (!vid) { vid = crypto.randomUUID(); localStorage.setItem("near_vid", vid); } } catch (e) {}
+        let tok = CFG.SUPABASE_ANON_KEY; try { const { data } = await sb.auth.getSession(); if (data && data.session) tok = data.session.access_token; } catch (e) {}
+        const r = await fetch(`${CFG.SUPABASE_URL}/rest/v1/rpc/rec_track`, { method: "POST", keepalive: !!(opt && opt.keepalive),
+          headers: { apikey: CFG.SUPABASE_ANON_KEY, Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_items: items.slice(0, 40), p_visitor: vid }) });
+        if (!r.ok) throw new Error("rec " + r.status);
+        return r.json();
+      },
+      async recPrefs() { const { data, error } = await sb.rpc("rec_prefs_get"); if (error) fail(error); return data || {}; },
+      async recSetPersonal(on) { const { data, error } = await sb.rpc("rec_set_personal", { p_on: !!on }); if (error) fail(error); return data; },
+      async recReset() { const { data, error } = await sb.rpc("rec_reset"); if (error) fail(error); return data; },
+      async recHide(id, on = true) { const { data, error } = await sb.rpc("rec_hide", { p_post: id, p_on: !!on }); if (error) fail(error); return data; },
+      async recHiddenList() { if (!session) return []; const { data, error } = await sb.rpc("rec_hidden_list"); if (error) return []; return data || []; },
+      async recUnhideAll() { const { data, error } = await sb.rpc("rec_unhide_all"); if (error) fail(error); return data; },
       async postSeen(items, opt) {
         if (!items || !items.length) return 0;
         let vid = null; try { vid = localStorage.getItem("near_vid"); if (!vid) { vid = crypto.randomUUID(); localStorage.setItem("near_vid", vid); } } catch (e) {}
@@ -1667,7 +1709,7 @@
       },
       // POST-01: публикация создается черновиком с ключом повтора; файлы догружаются, затем публикуется.
       // Повтор после обрыва с тем же clientKey продолжает с места остановки и не создает дубль.
-      async createPost({ category, text, lat, lng, files = [], event, exact = false, is_sos = false, clientKey, edits }, onProgress = () => {}) {
+      async createPost({ category, text, lat, lng, files = [], event, exact = false, is_sos = false, clientKey, edits, validUntil, jobKind }, onProgress = () => {}) {
         const u = need();
         if (!CATS[category]) throw new Error("Выберите тип публикации");
         if (!text || !text.trim()) throw new Error("Добавьте описание");
@@ -1680,7 +1722,7 @@
         { const { data } = await sb.from("posts").select("id,status").eq("user_id", u.id).eq("client_key", key).maybeSingle(); post = data; }
         if (post && post.status !== "draft") return this.getPost(post.id); // уже опубликовано
         if (!post) {
-          const { data, error } = await sb.from("posts").insert({ user_id: u.id, category, text: text.trim().slice(0, 1000), lat, lng, exact: !!exact, is_sos: !!is_sos, status: "draft", client_key: key }).select("id,status").single();
+          const { data, error } = await sb.from("posts").insert({ user_id: u.id, category, text: text.trim().slice(0, 1000), lat, lng, exact: !!exact, is_sos: !!is_sos, status: "draft", client_key: key, valid_until: category === "deal" && validUntil ? validUntil : null, job_kind: category === "job" ? jobKind || "hire" : null }).select("id,status").single();
           if (error) {
             if (error.code === "23505") { const { data: d2 } = await sb.from("posts").select("id,status").eq("user_id", u.id).eq("client_key", key).maybeSingle(); post = d2; }
             if (!post) fail(error);
@@ -1698,7 +1740,8 @@
           const pr = (frac) => onProgress(`Загрузка ${lbl}: ${Math.round(frac * 100)}%`, (i + frac) / files.length);
           if (isImg) {
             onProgress(`Сжимаем ${lbl}...`, i / files.length);
-            const full = await compressImage(f0, 1600, 0.82, true);
+            const full = await compressImage(f0, 1600, 0.82, true, cropOf(edits && edits[i]));
+            row.edit = {};   // кадр уже применен к самому файлу
             await uploadBlob(key, full.blob, "image/jpeg", pr, "post-staging");
             row.w = full.w; row.h = full.h; row.size_bytes = full.blob.size;
           } else {
@@ -1735,7 +1778,8 @@
           const pr = (frac) => onProgress(`Загрузка ${lbl}: ${Math.round(frac * 100)}%`, (i + frac) / files.length);
           if (isImg) {
             onProgress(`Сжимаем ${lbl}...`, i / files.length);
-            const full = await compressImage(f0, 1600, 0.82, true);
+            const full = await compressImage(f0, 1600, 0.82, true, cropOf(edits && edits[i]));
+            row.edit = {};   // кадр уже применен к самому файлу
             await uploadBlob(key, full.blob, "image/jpeg", pr, "post-staging");
             row.w = full.w; row.h = full.h; row.size_bytes = full.blob.size;
           } else {
@@ -1754,8 +1798,10 @@
         const { data } = await sb.from("posts").select("id,status").eq("user_id", session.user.id).eq("client_key", clientKey).maybeSingle();
         if (data && data.status === "draft") await this.deletePost(data.id).catch(() => {});
       },
-      async updatePost(id, { text, category, status, event }) {
+      async updatePost(id, { text, category, status, event, validUntil, jobKind }) {
         need(); const patch = { updated_at: nowISO() };
+        if (validUntil !== undefined) patch.valid_until = validUntil || null;
+        if (jobKind) patch.job_kind = jobKind;
         if (text !== undefined) { if (!text.trim()) throw new Error("Описание не может быть пустым"); patch.text = text.trim().slice(0, 1000); }
         if (category) patch.category = category;
         if (status) patch.status = status;
@@ -1830,9 +1876,14 @@
       },
       async notifications() {
         if (!session) return [];
-        const { data, error } = await sb.from("notifications").select("id,type,post_id,actor_id,text,read,created_at,actor:profiles!notifications_actor_fkey(id,name,avatar_url)")
+        const { data, error } = await sb.from("notifications").select("id,type,post_id,actor_id,text,read,created_at,meta,actor:profiles!notifications_actor_fkey(id,name,nickname,avatar_url)")
           .eq("user_id", session.user.id).order("created_at", { ascending: false }).limit(50);
         if (error) fail(error); return (data || []).map((n) => ({ ...n, actor: one(n.actor) || { id: null, name: "NEAR" } }));
+      },
+      async postBriefs(ids) {
+        ids = [...new Set((ids || []).filter(Boolean))].slice(0, 60); if (!ids.length) return [];
+        const { data, error } = await sb.from("posts").select(POST_SELECT).in("id", ids).neq("status", "deleted"); if (error) return [];
+        return enrich(data || []);
       },
 
       /* ----- профили, друзья, блокировки ----- */
@@ -2054,7 +2105,9 @@
         if (!profile || !profile.is_mod) return 0;
         const { count } = await sb.from("reports").select("id", { count: "exact", head: true }).eq("status", "open"); return count || 0;
       },
-      async markNotificationsRead() { if (session) await sb.from("notifications").update({ read: true }).eq("user_id", session.user.id).eq("read", false); },
+      async markNotificationsRead() { if (session) await sb.rpc("notif_read", { p_ids: null }); },
+      async notifRead(ids) { if (!session) return 0; const { data, error } = await sb.rpc("notif_read", { p_ids: ids }); if (error) fail(error); return data; },
+      async notifDelete(ids) { if (!session) return 0; const { data, error } = await sb.rpc("notif_delete", { p_ids: ids }); if (error) fail(error); return data; },
       async unreadCount() {
         if (!session) return 0;
         const { count } = await sb.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", session.user.id).eq("read", false);

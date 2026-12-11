@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.7";
+  const APP_VERSION = "16.8";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -33,7 +33,7 @@ const CFG = window.NEAR_CONFIG || {};
     a = a || {};
     return a.avatar_url
       ? `<span class="ava"><img src="${esc(a.avatar_url)}" alt=""></span>`
-      : `<span class="ava" style="background:${color}22;color:${color}">${esc(initial(a.name))}</span>`;
+      : `<span class="ava" style="background:${color}22;color:${color}">${esc(initial(a.nickname || a.name))}</span>`;   // буква — по @нику, который виден рядом
   }
   /* ---------- язык и тема ---------- */
   const I18N = window.NEAR_I18N || { lang: "ru", locale: () => LOC(), t: (x) => x, start() {}, setLang() {} };
@@ -147,7 +147,7 @@ const CFG = window.NEAR_CONFIG || {};
     document.body.classList.toggle("picking", id === "sv-pick"); document.body.classList.toggle("creating", id === "v-create"); document.body.classList.toggle("in-post", id === "sv-post"); document.body.classList.toggle("in-conv", id === "sv-conv");
     // чат открыт на экране переписки или во вкладке "Общий чат" — иначе отписываемся
     if (id !== "sv-conv" && !(id === "v-chats" && chTab === "general")) { convId = null; Conv.unsub(); stopRec(true); }
-    document.body.classList.toggle("in-chats", id === "v-chats");
+    document.body.classList.toggle("in-chats", id === "v-chats"); document.body.classList.toggle("in-notif", id === "sv-notif");
     const tab = TABS.includes(id) ? id : null;
     if (tab) qa(".tb,.tb-plus").forEach((x) => x.classList.toggle("on", x.dataset.v === tab));
     onEnter(id);
@@ -628,7 +628,7 @@ const CFG = window.NEAR_CONFIG || {};
     onUserChange(); runIntent(); setTimeout(promptReviews, 1500);
   }
   function onUserChange() {
-    loadHidden(); loadPrefs(); profCounts = null; Push.lastLoc = null; Push.sync(true); pushInvite(); guestBar(); chatSeen = -1;
+    loadHidden(); loadPrefs(); RecSig.refresh(); profCounts = null; Push.lastLoc = null; Push.sync(true); pushInvite(); guestBar(); chatSeen = -1;
     if (api) Live.start();
     feedDirty = true; wide = null; loadFeed(); refreshBadge(); refreshChatBadge(); if (cur() === "v-prof") renderProfile(); if (cur() === "v-chats") renderChats();
     if (mapReady) loadMapPosts();
@@ -1136,7 +1136,7 @@ const CFG = window.NEAR_CONFIG || {};
   function galleryHtml(p) {
     if (!p.media.length) return "";
     const m0 = p.media[0], n = p.media.length;
-    const r = m0.w && m0.h ? Math.max(0.6, Math.min(1.25, m0.h / m0.w)) : m0.type === "video" ? 1.25 : 1;
+    const r = m0.w && m0.h ? Math.max(0.5625, Math.min(1.25, m0.h / m0.w)) : m0.type === "video" ? 1.25 : 1;
     const slides = p.media.map((m, i) => {
       const sh = shieldFor(m, p.user_id);
       if (m.type === "video") return videoSlide(p, m, i);
@@ -1259,7 +1259,7 @@ const CFG = window.NEAR_CONFIG || {};
     const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
     return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}${CMP_CATS.has(p.category) && !p.is_sos ? " cmpc" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
-        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}<em class="ago">${timeAgo(p.created_at).replace(/\s*назад$/, "")}</em></b><span>${esc(nearestDistrict(p) || "Алматы")} · <button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
+        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}<em class="ago">${timeAgo(p.created_at).replace(/\s*назад$/, "")}</em></b><span class="who-sub"><span class="ws-d">${esc(nearestDistrict(p) || "Алматы")}</span>&nbsp;·&nbsp;<button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
         ${tag}
         <button class="pmenu" data-pmenu="${p.id}" aria-label="Меню публикации">${IC.more}</button></header>
       <div class="post-body">
@@ -1382,6 +1382,7 @@ const CFG = window.NEAR_CONFIG || {};
       else { qualified.delete(el); clearTimeout(el._vt); el._vt = null; }
     }), { threshold: Array.from({ length: 21 }, (_, i) => i / 20) });
     qa(".post[data-post], .pd[data-post]", root).forEach((el) => { if (!seenIds.has(el.dataset.post)) viewIO.observe(el); });
+    RecSig.watch(root);
   }
   // свернули приложение — таймеры стоят и очередь уходит; вернулись — продолжаем для видимых постов
   document.addEventListener("visibilitychange", () => {
@@ -1433,7 +1434,7 @@ const CFG = window.NEAR_CONFIG || {};
       const g = box.closest(".gal"), hb = g.querySelector(".heart-burst"); hb.classList.remove("go"); void hb.offsetWidth; hb.classList.add("go");
       if (!p.liked) doLike(p.id); return;
     }
-    tapEl = box; tapT = setTimeout(() => { tapT = null; tapEl = null; openMediaViewer(p.media.filter((m) => !shieldFor(m, p.user_id) || m.type === "video"), +box.dataset.i); }, 260);
+    tapEl = box; tapT = setTimeout(() => { tapT = null; tapEl = null; RecSig.push(p.id, "photo", 1, viewSrcOf(box)); openMediaViewer(p.media.filter((m) => !shieldFor(m, p.user_id) || m.type === "video"), +box.dataset.i); }, 260);
   }
 
   /* ---------- меню публикации ⋯ ---------- */
@@ -1447,7 +1448,8 @@ const CFG = window.NEAR_CONFIG || {};
     rows.push(`<button class="opt-row" data-m="link">Скопировать ссылку<span></span></button>`);
     rows.push(`<button class="opt-row" data-m="share">Поделиться<span></span></button>`);
     if (!mine) {
-      rows.push(`<button class="opt-row" data-m="hide">Скрыть из моей ленты<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="hide">Не интересно<span></span></button>`);
+      rows.push(`<button class="opt-row" data-m="why">Почему я это вижу?<span>›</span></button>`);
       rows.push(`<button class="opt-row" data-m="report">Пожаловаться<span>›</span></button>`);
       rows.push(`<button class="opt-row" data-m="block" style="color:#ff8a95">Заблокировать ${esc(p.author.name)}<span></span></button>`);
     } else rows.push(`<button class="opt-row" data-m="del" style="color:#ff8a95">Удалить публикацию<span></span></button>`);
@@ -1459,10 +1461,39 @@ const CFG = window.NEAR_CONFIG || {};
       if (m === "del") { closeSheet(); deletePostFlow(p); }
       if (m === "link") { closeSheet(); try { await navigator.clipboard.writeText(postLink(p)); toast("🔗 Ссылка скопирована"); } catch (er) { toast(postLink(p)); } }
       if (m === "share") { closeSheet(); sharePost(p); }
-      if (m === "hide") { closeSheet(); hiddenPosts.add(p.id); saveHidden(); qa(`.post[data-post="${p.id}"]`).forEach((el) => { el.style.transition = "opacity .25s,transform .25s"; el.style.opacity = "0"; el.style.transform = "scale(.97)"; setTimeout(() => el.remove(), 260); }); toast("🙈 Скрыто. Вернуть можно в Настройках → Приватность"); }
+      if (m === "why") { whySheet(p); return; }
+      if (m === "hide") { closeSheet(); hiddenPosts.add(p.id); saveHidden(); RecSig.hide(p); qa(`.post[data-post="${p.id}"]`).forEach((el) => { el.style.transition = "opacity .25s,transform .25s"; el.style.opacity = "0"; el.style.transform = "scale(.97)"; setTimeout(() => el.remove(), 260); }); toast("🙈 Скрыли и учтем это в рекомендациях. Вернуть можно в Настройках → Приватность"); }
       if (m === "report") reportSheet({ type: "post", id: p.id, user_id: p.user_id, label: "публикацию" });
       if (m === "block") blockUser(p.user_id, p.author.name, () => { if (cur() === "sv-post") back(); });
     };
+  }
+  /* "Почему я это вижу?" — только настоящие факторы текущего порядка (алгоритм v1, одинаковый для всех) */
+  function whySheet(p) {
+    const v = cur(), L = [], li = (t) => L.push(`<li>${t}</li>`);
+    const age = Math.max(0, (Date.now() - new Date(p.created_at)) / 1000), ago = timeAgo(p.created_at);
+    const where = { "v-map": "на карте: она находится в видимой части карты", "v-prof": "в профиле", "sv-user": "в профиле автора", "sv-search": "в результатах поиска по вашему запросу" };
+    const src = v === "sv-post" ? pdSrc : VIEW_SRC[v];
+    if (v === "v-feed" || (v === "sv-post" && pdSrc === "feed")) {
+      const a = feedArgs(), d = N.dist({ lat: a.lat, lng: a.lng }, p);
+      li(feedMode === "near" ? `Вы смотрите ленту в радиусе <b>${fmtDist(R)}</b> ${pos.src === "gps" ? "от вас" : "от: " + esc(placeName())}. До этой публикации примерно <b>${fmtDist(d)}</b>.`
+        : feedMode === "friends" ? "Вы смотрите ленту <b>друзей</b>: здесь только публикации людей, с которыми вы подписаны друг на друга."
+        : "Вы смотрите ленту <b>всего Алматы</b>.");
+      const sel = selCats(); if (sel.length) li("Включены разделы: <b>" + sel.map((k) => esc((FCATS.find((x) => x[0] === k) || [k, k])[1])).join(", ") + "</b>.");
+      if (FS.period) li(FS.period === "today" ? "Показаны публикации <b>за сегодня</b>." : "Показаны публикации <b>за неделю</b>.");
+      if (FS.sort === "new") li(`Сортировка <b>"Новое"</b>: сначала свежие. Эта опубликована ${esc(ago)}.`);
+      else if (FS.sort === "near") li(`Сортировка <b>"Рядом"</b>: чем ближе к ${feedMode === "near" ? "выбранной точке" : "центру города"}, тем выше. До публикации примерно ${fmtDist(d)}.`);
+      else {
+        // те же слагаемые, что считает сервер в "Для вас"
+        const sos = p.status === "active" && (p.is_sos || (p.category === "incident" && age < 3 * 3600));
+        const parts = [["свежесть: опубликована " + esc(ago), 100 * Math.exp(-age / 86400)], ["близость: примерно " + fmtDist(d), 40 * Math.exp(-d / 1500)],
+          ["комментарии: " + (p.comments || 0), 8 * Math.log(1 + (p.comments || 0))], ["лайки: " + (p.likes || 0), 3 * Math.log(1 + (p.likes || 0))]]
+          .filter((x) => x[1] >= 0.5).sort((x, y) => y[1] - x[1]);
+        li(`Сортировка <b>"Для вас"</b>. ${sos ? "Это срочная публикация (SOS или свежее происшествие), такие поднимаются наверх. " : ""}Больше всего на место в ленте повлияли:`);
+        L.push(`<ol class="why-ol">${parts.slice(0, 3).map((x) => `<li>${x[0]}</li>`).join("")}</ol>`);
+      }
+    } else li("Вы видите эту публикацию " + (where[v] || (src === "map" ? where["v-map"] : src === "profile" ? where["sv-user"] : src === "search" ? where["sv-search"] : "потому что открыли ее сами")) + ".");
+    L.push(`<li class="why-note">Пока порядок одинаковый для всех: ваши личные интересы еще не влияют на ленту.${user ? ` Действия с публикациями ${RecSig.personal ? "собираются для будущих персональных рекомендаций, отключить можно в Настройках" : "не собираются: персональные рекомендации выключены"}.` : ""}</li>`);
+    openSheet("Почему я это вижу?", `<ul class="why">${L.join("")}</ul>`);
   }
   async function toggleClosed(p) {
     try { const np = await api.updatePost(p.id, { status: p.status === "closed" ? "active" : "closed" }); cache.set(p.id, np); refreshCardEverywhere(np); feedDirty = true; wide = null; if (mapReady) loadMapPosts(true); toast(np.status === "closed" ? "✅ Отмечено как неактуальное" : "Публикация снова активна"); }
@@ -1478,7 +1509,7 @@ const CFG = window.NEAR_CONFIG || {};
   const CS = { postId: null, list: [], replyTo: null };
   function openComments(id) {
     const p = cache.get(id); if (!p) return;
-    CS.postId = id; CS.replyTo = null; $("csReply").classList.add("hidden");
+    CS.postId = id; CS.replyTo = null; CS.t0 = Date.now(); $("csReply").classList.add("hidden");
     $("csTitle").textContent = "Комментарии" + (p.comments ? " · " + p.comments : "");
     $("csList").innerHTML = '<div class="spin"></div>';
     $("csForm").classList.toggle("hidden", !user); $("csLogin").classList.toggle("hidden", !!user);
@@ -1488,7 +1519,7 @@ const CFG = window.NEAR_CONFIG || {};
     api.listComments(id).then((cm) => { if (CS.postId !== id) return; CS.list = cm; if (p.comments !== cm.length) { p.comments = cm.length; patchCard(p); } renderComments(); })
       .catch((e) => { $("csList").innerHTML = `<div class="empty"><b>Не удалось загрузить</b>${esc(e.message)}<br><button class="btn btn-main mt12" id="csRetry">Повторить</button></div>`; $("csRetry").onclick = () => openComments(id); });
   }
-  function closeComments() { $("csBg").classList.remove("on"); $("csheet").classList.remove("on"); document.body.classList.remove("cs-open"); $("csIn").blur(); CS.postId = null; $("csheet").style.transform = ""; }
+  function closeComments() { if (CS.postId && CS.t0) RecSig.comments(CS.postId, Date.now() - CS.t0); CS.t0 = 0; $("csBg").classList.remove("on"); $("csheet").classList.remove("on"); document.body.classList.remove("cs-open"); $("csIn").blur(); CS.postId = null; $("csheet").style.transform = ""; }
   function cmHtml(c, reply) {
     const own = user && user.id === c.user_id;
     const acts = c._state === "failed" ? `<button data-retry="${c.id}" class="red">⚠ Не отправлено · Повторить</button><button data-drop="${c.id}">Удалить</button>`
@@ -1824,6 +1855,151 @@ const CFG = window.NEAR_CONFIG || {};
   }
   $("posts").onclick = postClick;
 
+/* ===== 33-recsig.js ===== */
+  /* ---------- v16.8: сигналы для рекомендаций (этап 1: только сбор, порядок ленты не меняется) ----------
+     Что считаем (только у вошедших и при включенных "Персональных рекомендациях"):
+       read — сколько секунд пост был виден (не меньше половины карточки или экрана), с read_s секунд
+       skip — быстрый пропуск: пост был виден меньше skip_ms и пролистан вверх
+       cm_open / cm_read — открыл комментарии / читал их дольше cm_read_s секунд
+       expand — "Показать полностью", photo — открыл фото, video — доля просмотренного видео
+       profile — открыл профиль автора из публикации, job_chat — начал личный чат с автором вакансии
+     imp (показ) — у всех, включая гостей: пост появился на экране; нужен для Trending, без личных данных.
+     Очередь хранится на устройстве, уходит пачками; сервер берет пользователя только из токена,
+     повтор не накручивает (одна строка на пользователя, пост, действие и день, хранится максимум). */
+  const RecSig = (() => {
+    const Q_KEY = "near_rq", Q_MAX = 300;
+    let cfg = { read_s: 10, read_max_s: 300, cm_read_s: 8, skip_ms: 800, imp_ratio: 0.3, flush_ms: 4000 };
+    let personal = false, collect = true, q = [], timer = null, busy = false, io = null;
+    try { q = JSON.parse(localStorage.getItem(Q_KEY) || "[]").filter((x) => x && x.p && x.k).slice(-Q_MAX); } catch (e) { q = []; }
+    const save = () => { try { localStorage.setItem(Q_KEY, JSON.stringify(q.slice(-Q_MAX))); } catch (e) {} };
+    const impDone = new Set(), skipDone = new Set(), touched = new Set(), jobSeen = new Map();
+    const st = new WeakMap();   // элемент → { on, t0, total, sent }
+
+    function push(p, k, v, s) {
+      if (!p || !collect || !api) return;
+      if (k !== "imp" && !(user && personal)) return;
+      const post = cache.get(p); if (post && user && post.user_id === user.id) return;   // свои публикации не считаем
+      const ex = q.find((x) => x.p === p && x.k === k);
+      if (ex) { if (v != null && !(ex.v >= v)) ex.v = Math.round(v * 100) / 100; save(); schedule(); return; }
+      const it = { p, k }; if (v != null) it.v = Math.round(v * 100) / 100; if (s) it.s = s;
+      q.push(it); if (q.length > Q_MAX) q = q.slice(-Q_MAX); save(); schedule();
+    }
+    function schedule() { clearTimeout(timer); if (q.length >= 40) { flush(); return; } timer = setTimeout(flush, cfg.flush_ms || 4000); }
+    async function flush(keepalive) {
+      clearTimeout(timer); timer = null;
+      if (!q.length || !api || !api.recTrack || (busy && !keepalive)) return;
+      const batch = q.slice(0, 40); busy = true;
+      try {
+        await api.recTrack(batch, { keepalive: !!keepalive });
+        const sent = new Set(batch); q = q.filter((x) => !sent.has(x)); save();
+        if (q.length) timer = setTimeout(flush, 1000);
+      } catch (e) { timer = setTimeout(flush, 20000); }   // нет сети: очередь сохранена
+      finally { busy = false; }
+    }
+    const srcOf = (el) => { const s = viewSrcOf(el); return s === "other" && el.classList.contains("pd") ? "post" : s; };
+    const idOf = (el) => el && el.dataset && (el.dataset.post || el.dataset.cmsec);
+
+    // время на экране: копится, пока элемент виден наполовину и вкладка активна
+    function stop(el, now) {
+      const s = st.get(el); if (!s || !s.on) return;
+      s.total += (now || Date.now()) - s.t0; s.on = false;
+      report(el, s);
+    }
+    function report(el, s) {
+      const id = idOf(el); if (!id) return;
+      const sec = s.total / 1000;
+      if (el.dataset.cmsec) { if (sec >= cfg.cm_read_s) push(id, "cm_read", Math.min(sec, 600), "post"); return; }
+      if (sec >= cfg.read_s) {
+        push(id, "read", Math.min(sec, cfg.read_max_s || 300), srcOf(el));
+        q = q.filter((x) => !(x.p === id && x.k === "skip")); save();   // прочитал позже — это не пропуск
+        const p = cache.get(id); if (p && p.category === "job") jobSeen.set(p.user_id, { id, t: Date.now() });
+      }
+    }
+    function observer() {
+      if (io || !("IntersectionObserver" in window)) return io;
+      io = new IntersectionObserver((ents) => ents.forEach((en) => {
+        const el = en.target, id = idOf(el); if (!id) return;
+        const vh = (en.rootBounds && en.rootBounds.height) || innerHeight, h = Math.min(en.boundingClientRect.height, vh);
+        let s = st.get(el); if (!s) { s = { on: false, t0: 0, total: 0, seen: false }; st.set(el, s); }
+        if (en.isIntersecting && !el.dataset.cmsec && en.intersectionRect.height >= (cfg.imp_ratio || 0.3) * h && !impDone.has(id)) { impDone.add(id); push(id, "imp", null, srcOf(el)); }
+        const ok = en.isIntersecting && en.intersectionRect.height >= 0.5 * h;
+        if (ok && !s.on) {
+          s.on = !document.hidden; s.t0 = Date.now(); s.seen = true;
+          if (el.dataset.cmsec) push(id, "cm_open", 1, "post");
+        } else if (!ok && (s.on || s.seen)) {
+          const was = s.on; stop(el);
+          // быстрый пропуск: только карточка ленты, ушла вверх, видна была меньше skip_ms, без действий с ней
+          if (was && el.classList.contains("post") && en.boundingClientRect.top < 0 && s.total < (cfg.skip_ms || 800) && !touched.has(id) && !skipDone.has(id)) { skipDone.add(id); push(id, "skip", 1, srcOf(el)); }
+          s.seen = false;
+        }
+      }), { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] });
+      return io;
+    }
+    function watch(root) {
+      const o = observer(); if (!o) return;
+      qa(".post[data-post], .pd[data-post], [data-cmsec]", root || document).forEach((el) => { if (!el._rs) { el._rs = 1; o.observe(el); } });
+    }
+    // свернули приложение — время не идет, очередь уходит
+    document.addEventListener("visibilitychange", () => {
+      const now = Date.now();
+      if (!io) return;
+      qa(".post[data-post], .pd[data-post], [data-cmsec]").forEach((el) => {
+        const s = st.get(el); if (!s) return;
+        if (document.hidden && s.on) { s.total += now - s.t0; s.on = false; s.paused = true; report(el, s); }
+        else if (!document.hidden && s.paused) { s.paused = false; s.on = true; s.t0 = now; }
+      });
+      if (document.hidden) flush(true);
+    });
+    window.addEventListener("pagehide", () => { qa(".post[data-post], .pd[data-post], [data-cmsec]").forEach((el) => stop(el)); flush(true); });
+
+    // действия с публикацией: раскрыть текст, профиль автора, фото (ловим до обработчиков ленты)
+    document.addEventListener("click", (e) => {
+      const host = e.target.closest(".post[data-post], .pd[data-post]"); if (!host) return;
+      const id = host.dataset.post, src = srcOf(host);
+      touched.add(id);
+      if (e.target.closest("[data-moretext]")) push(id, "expand", 1, src);
+      const u = e.target.closest("[data-user]"); const p = cache.get(id);
+      if (u && p && u.dataset.user === p.user_id) push(id, "profile", 1, src);
+    }, true);
+
+    async function refresh() {
+      try {
+        const r = await api.recPrefs(); personal = !!(user && r.personal); collect = r.collect !== false;
+        if (r.client) cfg = { ...cfg, ...r.client };
+      } catch (e) { personal = false; }
+      // "Не интересно" с других устройств — тоже скрываем
+      if (user && api.recHiddenList) api.recHiddenList().then((ids) => {
+        let n = 0; (ids || []).forEach((id) => { if (!hiddenPosts.has(id)) { hiddenPosts.add(id); n++; } });
+        if (n) { saveHidden(); ids.forEach((id) => qa(`.post[data-post="${id}"]`).forEach((el) => el.remove())); }
+      }).catch(() => {});
+      if (q.length) schedule();
+    }
+    return {
+      watch, flush, refresh, push,
+      get personal() { return personal; },
+      setPersonal(v) { personal = !!v; if (!v) { q = q.filter((x) => x.k === "imp"); save(); } },
+      clearQueue() { q = q.filter((x) => x.k === "imp"); save(); },
+      // доля просмотренного видео (0..1); считаем половину и почти полный просмотр
+      video(box, frac) {
+        const host = box && box.closest(".post[data-post], .pd[data-post]"); if (!host) return;
+        const id = host.dataset.post, k = "v" + id; touched.add(id);
+        const step = frac >= 0.95 ? 1 : frac >= 0.5 ? 0.5 : 0; if (!step || (box[k] || 0) >= step) return;
+        box[k] = step; push(id, "video", step, srcOf(host));
+      },
+      comments(id, ms) { touched.add(id); push(id, "cm_open", 1, "post"); if (ms != null && ms / 1000 >= cfg.cm_read_s) push(id, "cm_read", Math.min(ms / 1000, 600), "post"); },
+      // личный чат с автором вакансии, которую человек недавно читал или открывал
+      jobChat(userId) {
+        const j = jobSeen.get(userId); if (!j || Date.now() - j.t > 30 * 60e3) return;
+        push(j.id, "job_chat", 1, "post"); jobSeen.delete(userId);
+      },
+      openedPost(p) { if (p) { touched.add(p.id); if (p.category === "job") jobSeen.set(p.user_id, { id: p.id, t: Date.now() }); } },
+      async hide(p) {
+        if (!user) return;
+        try { await api.recHide(p.id, true); } catch (e) {}
+      }
+    };
+  })();
+
 /* ===== 35-player.js ===== */
   /* =====================================================
      ВИДЕОПЛЕЕР (ТЗ плеера v14.9): автозапуск без звука, одно активное видео,
@@ -1931,6 +2107,7 @@ const CFG = window.NEAR_CONFIG || {};
         // просмотр: 3 секунды видимого воспроизведения, один раз за сутки на зрителя (сервер считает уникальных)
         if (!v.paused && lastT != null && v.currentTime > lastT) watched += Math.min(1, v.currentTime - lastT);
         lastT = v.currentTime;
+        if (isFinite(v.duration) && v.duration > 0 && !v.paused) RecSig.video(box, v.currentTime / v.duration);
         const mid = box.dataset.mid; if (mid && watched >= 3 && !this.seen.has(mid)) { this.seen.add(mid); api.mediaView(mid, watched).catch(() => {}); }
       });
       v.addEventListener("loadedmetadata", upd);
@@ -2024,10 +2201,13 @@ const CFG = window.NEAR_CONFIG || {};
      POST DETAIL
      ===================================================== */
   let openPostId = null;
+  let pdJust = null;   // только что опубликованная: показываем "Опубликовано · Перейти в ленту"
   async function openPost(id, focusComment) {
+    pdJust = cr.justPosted === id ? id : null; cr.justPosted = null;
     if (cur() !== "sv-post") pdSrc = VIEW_SRC[cur()] || "other";
     openPostId = id; go("sv-post");
     const p0 = cache.get(id);
+    RecSig.openedPost(p0);
     if (p0) renderDetail(p0); else $("pdBody").innerHTML = '<div class="spin"></div>';
     try {
       const p = await api.getPost(id);
@@ -2049,8 +2229,8 @@ const CFG = window.NEAR_CONFIG || {};
     const status = cfg.st ? `<span class="pc-st${st.done ? " done" : ""}">${cfg.st[st.done ? 1 : 0]}</span>` : st.done ? `<span class="pc-st done">${cfg.done(st)}</span>` : "";
     const hiddenNote = p.status === "hidden" ? `<div class="warn-banner red" style="margin:0 0 12px">Публикация скрыта и ждет проверки модератора. Ее видите только вы${user && user.is_mod ? " и модераторы" : ""}.${mine ? '<div class="wb-acts"><button id="pdAppeal">Обжаловать</button></div>' : ""}</div>` : "";
     const place = t.kv["место"] || t.kv["где"];
-    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span>${PD_IC.chev}</button><button type="button" class="pd-2gis" data-route="${p.id}"><span class="r2-logo sm">2ГИС</span><span><b>Маршрут в 2ГИС</b><small>откроется приложение 2ГИС</small></span><i>↗</i></button>`;
-    const info = pcInfo(p, t, st, col);
+    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span></button><button type="button" class="pc-2gis pd-route" data-route="${p.id}" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`;
+    const info = p.category === "talk" ? "" : pcInfo(p, t, st, col);   // у обсуждения счетчики уже есть в строке действий
     // главное действие: встреча — вступить/чат/управлять; потеряно, найдено, обсуждение — написать в комментарии
     let main = "";
     if (!st.done && !mine && p.category === "meetup" && p.event) {
@@ -2059,19 +2239,22 @@ const CFG = window.NEAR_CONFIG || {};
     } else if (!st.done && !mine && (p.category === "lost" || p.category === "found")) main = `<button type="button" class="btn btn-main" data-pd="write">${cfg.go}</button>`;
     else if (!st.done && mine && p.category === "meetup") main = `<button type="button" class="btn btn-main" data-pd="manage">Управлять событием</button>`;
     // управление для автора: изменить и действие завершения своей категории
-    const closeLbl = p.category === "incident" ? "Устранено" : cfg.close || "Неактуально";
-    const manage = mine ? `<div class="pd-sec"><div class="pd-st">Управление публикацией</div><div class="pd-own"><button type="button" class="pd-stats" data-pd="stats"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Статистика · ${fmtViews(p.views || 0)}</button><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
+    const closeLbl0 = p.category === "incident" ? "Устранено" : cfg.close || "Неактуально";
+    const closeLbl = closeLbl0.length > 13 ? closeLbl0.split(" ")[0] : closeLbl0;   // "Закрыть обсуждение" → "Закрыть": кнопки в один ряд
+    const manage = mine ? `<div class="pd-sec pd-mine"><button type="button" class="pd-statrow" data-pd="stats"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Статистика публикации</span><small>${fmtViews(p.views || 0)} ${plural(p.views || 0, "просмотр", "просмотра", "просмотров")}</small><i>›</i></button><div class="pd-own"><button type="button" data-pd="edit">${PD_IC.edit}Изменить</button>${(cfg.close || p.category === "incident") && !(st.ended && !st.closed) ? `<button type="button" class="${st.closed ? "" : "ok"}" data-pd="close">${st.closed ? PD_IC.undo + "Вернуть в актуальные" : PD_IC.check + closeLbl}</button>` : ""}</div></div>` : "";
     $("pdBody").innerHTML = `${hiddenNote}<article class="pd" data-post="${p.id}" style="--c:${col}">
       <div class="pd-au"><button type="button" class="pd-who" data-user="${p.user_id}">${ava(p.author, col)}<span><b translate="no">@${esc(p.author.nickname || p.author.name)}${vBadge(p.author)}</b><small>${timeAgo(p.created_at)}${mine ? " · Автор" : ""}${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изменено" : ""}</small></span></button>
-        <span class="pd-tags"><span class="pc-cat" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}${p.is_sos ? "SOS" : c.n}</span>${status}</span></div>
+        <span class="pd-tags"><span class="pc-cat" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}${p.is_sos ? "SOS" : c.n}</span></span></div>
+      ${status ? `<div class="pd-status">${status}</div>` : ""}
+      ${pdJust === p.id ? `<div class="pd-posted"><span>✓ Опубликовано</span><button type="button" data-pd="tofeed">Перейти в ленту</button></div>` : ""}
       <h1 class="pd-title${st.done ? " done" : ""}" translate="no">${esc(t.title)}</h1>
       ${t.desc ? `<p class="pd-desc" translate="no">${esc(t.desc)}</p>` : ""}
       ${(p.media || []).length ? galleryHtml(p) : ""}
-      <div class="pd-box">${info ? `<div class="pc-info">${info}</div><i class="pd-sep"></i>` : ""}${locRow}</div>
       <div class="pd-stats"><button type="button" class="${p.liked ? "on lk" : ""}" data-like="${p.id}" aria-pressed="${p.liked}">${p.liked ? IC.heartOn : IC.heart}<b>${p.likes || 0}</b></button><button type="button" data-pd="tocm">${IC.cmt}<b>${p.comments || 0}</b></button><button type="button" data-pd="share" aria-label="Поделиться">${IC.share}</button><button type="button" class="${p.saved ? "on sv" : ""}" data-save="${p.id}" aria-label="Сохранить">${p.saved ? IC.saveOn : IC.save}</button></div>
+      <div class="pd-box">${info ? `<div class="pc-info">${info}</div><i class="pd-sep"></i>` : ""}<div class="pd-locrow">${locRow}</div></div>
       ${main ? `<div class="pd-main">${main}</div>` : ""}
       ${manage}
-      <div class="pd-sec" id="pdCm"><div class="pd-st big">Комментарии${p.comments ? ` <span>${p.comments}</span>` : ""}</div><div id="pdCmList"><div class="spin"></div></div>
+      <div class="pd-sec" id="pdCm" data-cmsec="${p.id}"><div class="pd-st big">Комментарии${p.comments ? ` <span>${p.comments}</span>` : ""}</div><div id="pdCmList"><div class="spin"></div></div>
         <div class="pd-reply hidden" id="pdReply"><span></span><button type="button" id="pdReplyX" aria-label="Отменить ответ">✕</button></div>
         <form class="pd-cin" id="pdCin"><input id="pdCmIn" maxlength="500" placeholder="${p.category === "talk" ? "Ваше мнение..." : "Написать комментарий..."}" autocomplete="off" enterkeyhint="send"><button type="submit" aria-label="Отправить">${PD_IC.send}</button></form></div>
     </article>`;
@@ -2103,6 +2286,7 @@ const CFG = window.NEAR_CONFIG || {};
       if (!(b = e.target.closest("[data-pd]"))) return;
       const a = b.dataset.pd;
       if (a === "share") return sharePost(p);
+      if (a === "tofeed") { pdJust = null; hist = ["v-feed"]; go("v-feed", false); const f = $("v-feed"); if (f) f.scrollTo({ top: 0, behavior: "smooth" }); feedDirty = true; loadFeed(); return; }
       if (a === "tocm" || a === "write") { $("pdCm").scrollIntoView({ block: "start", behavior: "smooth" }); setTimeout(() => $("pdCmIn").focus(), 350); return; }
       if (a === "stats") return openStats(p.id);
       if (a === "edit") return openCreate({ edit: p });
@@ -2424,7 +2608,7 @@ const CFG = window.NEAR_CONFIG || {};
   /* ---------- открыть форму ---------- */
   function openCreate({ type, edit } = {}) {
     cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url));
-    cr.files = []; cr.edit = edit || null; $("crProg").textContent = "";
+    cr.files = []; cr.fmt = "orig"; cr.fsel = 0; cr.edit = edit || null; $("crProg").textContent = "";
     if (cr.key && cr.started && !edit) api.abandonDraft && api.abandonDraft(cr.key).catch(() => {});
     cr.key = edit ? null : N.rid() + N.rid(); cr.started = false;
     cr.v = {}; cr.open = {}; cr.loc = null; cr.had = edit ? (edit.media || []).length : 0; cr.fzTouched = false; cr.priv = null;
@@ -2476,6 +2660,7 @@ const CFG = window.NEAR_CONFIG || {};
       if (cr.files.length >= max) { toast(`Можно добавить не больше ${max} файлов`); break; }
       try {
         const kind = N.validateFile(f); f._url = URL.createObjectURL(f); cr.files.push(f);
+        if (kind === "image") { const im = new Image(); im.onload = () => { f._iw = im.naturalWidth; f._ih = im.naturalHeight; applyFmt(); renderFmt(); }; im.src = f._url; }
         if (kind === "video") {
           // проверяем видео сразу, до публикации: формат, длительность, обложка
           f._state = "check";
@@ -2504,8 +2689,52 @@ const CFG = window.NEAR_CONFIG || {};
       row.appendChild(d);
     });
     row.classList.toggle("empty", !cr.files.length && !(cr.edit && cr.had));
+    qa(".m-prev", row).forEach((d, i) => { const k = i - (cr.edit ? (cr.edit.media || []).length : 0); if (k >= 0 && cr.files[k] && isImgFile(cr.files[k])) { d.dataset.fsel = k; d.classList.toggle("sel", k === cr.fsel); } });
+    applyFmt(); renderFmt();
+  }
+  /* формат фото как в Instagram: превью ровно в том кадре, в котором фото будет в ленте.
+     Формат один на публикацию (все фото в галерее одного размера), кадр каждого фото можно сдвинуть пальцем.
+     Обрезка делается на устройстве перед загрузкой — в ленте будет то же, что в превью. */
+  const FMTS = [["orig", "Оригинал"], ["1:1", "1:1"], ["4:5", "4:5"], ["16:9", "16:9"]];
+  const isImgFile = (f) => !(/^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name));
+  const clampR = (r) => Math.max(0.5625, Math.min(1.25, r));
+  function postRatio() {
+    if (cr.edit && (cr.edit.media || []).length) { const m = cr.edit.media[0]; return m.w && m.h ? clampR(m.h / m.w) : 1; }   // к готовой галерее — в ее формате
+    const f0 = cr.files[0]; if (!f0) return 1;
+    const fm = cr.fmt || "orig";
+    if (fm === "1:1") return 1; if (fm === "4:5") return 1.25; if (fm === "16:9") return 0.5625;
+    if (isImgFile(f0)) return f0._iw ? clampR(f0._ih / f0._iw) : 1;
+    const m = f0._meta || {}; return m.w && m.h ? clampR(m.h / m.w) : 1.25;
+  }
+  function applyFmt() {
+    const R = postRatio();
+    cr.files.forEach((f) => { if (!isImgFile(f)) return; const c = (f._edit && f._edit.crop) || {}; f._edit = { ...(f._edit || {}), aspect: cr.fmt || "orig", crop: { r: +R.toFixed(4), fx: c.fx == null ? 0.5 : c.fx, fy: c.fy == null ? 0.5 : c.fy } }; });
+  }
+  function renderFmt() {
+    const box = $("crFmt"), imgs = cr.files.map((f, i) => [f, i]).filter(([f]) => isImgFile(f));
+    if (!imgs.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+    if (!imgs.some(([, i]) => i === cr.fsel)) cr.fsel = imgs[0][1];
+    const f = cr.files[cr.fsel], R = postRatio(), c = f._edit.crop, fm = cr.fmt || "orig";
+    const tall = fm === "orig" && f === cr.files[0] && f._iw && (f._ih / f._iw > 1.25 || f._ih / f._iw < 0.5625);
+    box.classList.remove("hidden");
+    box.innerHTML = `<div class="crf-h"><b>Как будет в ленте</b><div class="crf-seg${cr.edit && (cr.edit.media || []).length ? " hidden" : ""}" role="radiogroup" aria-label="Формат фото">${FMTS.map(([k, t]) => `<button type="button" role="radio" aria-checked="${k === fm}" class="${k === fm ? "on" : ""}" data-fmt="${k}">${t}</button>`).join("")}</div></div>
+      <div class="crf-box" id="crfBox" style="aspect-ratio:1/${R.toFixed(4)}"><img src="${f._url}" alt="" draggable="false" style="object-position:${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%"><i class="crf-grid"></i></div>
+      <small class="crf-note">${tall ? "Фото слишком вытянутое: в ленте оно покажется в формате " + (f._ih / f._iw > 1.25 ? "4:5" : "16:9") + ". " : ""}Перетащите фото, чтобы выбрать кадр${imgs.length > 1 ? ` · фото ${imgs.findIndex(([, i]) => i === cr.fsel) + 1} из ${imgs.length}, нажмите на миниатюру, чтобы выбрать другое` : ""}</small>`;
+    const b = $("crfBox"), img = b.querySelector("img");
+    let s0 = null;
+    b.onpointerdown = (e) => { if (!f._iw) return; b.setPointerCapture(e.pointerId); s0 = { x: e.clientX, y: e.clientY, fx: c.fx, fy: c.fy }; b.classList.add("drag"); };
+    b.onpointermove = (e) => {
+      if (!s0) return;
+      const W = b.clientWidth, H = b.clientHeight, k = Math.max(W / f._iw, H / f._ih), ox = f._iw * k - W, oy = f._ih * k - H;
+      if (ox > 1) c.fx = Math.min(1, Math.max(0, s0.fx - (e.clientX - s0.x) / ox));
+      if (oy > 1) c.fy = Math.min(1, Math.max(0, s0.fy - (e.clientY - s0.y) / oy));
+      img.style.objectPosition = `${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%`;
+    };
+    b.onpointerup = b.onpointercancel = () => { if (s0) { s0 = null; b.classList.remove("drag"); queueDraft(); } };
+    qa("[data-fmt]", box).forEach((x) => (x.onclick = () => { cr.fmt = x.dataset.fmt; applyFmt(); renderFmt(); }));
   }
   $("mediaRow").addEventListener("click", (e) => {
+    const sel = e.target.closest("[data-fsel]"); if (sel && !e.target.closest("[data-rm], [data-ved]")) { cr.fsel = +sel.dataset.fsel; renderMedia(); return; }
     const ve = e.target.closest("[data-ved]"); if (ve) { const f = cr.files[+ve.dataset.ved]; return openEditor(f, () => renderMedia()); }
     const b = e.target.closest("[data-rm]"); if (!b) return;
     const f = cr.files.splice(+b.dataset.rm, 1)[0]; if (f && f._url) URL.revokeObjectURL(f._url); renderMedia();
@@ -2604,6 +2833,7 @@ const CFG = window.NEAR_CONFIG || {};
       if (fd.t === "number" && v !== "" && v != null && (+v < 1 || +v > (fd.max || 10000))) return bad(fd.k, "Проверьте сумму");
     });
     if (t === "deal" && +val("old") && +val("new") && +val("new") >= +val("old")) bad("new", "Цена со скидкой должна быть меньше");
+    if (t === "deal" && val("valid")) { const d = new Date(String(val("valid")).slice(0, 10) + "T23:59:00+05:00").getTime(); if (!(d > Date.now()) || d > Date.now() + 60 * 864e5) bad("valid", "Срок акции: от сегодня до 60 дней"); }
     if (!cr.edit && !cr.loc) bad("loc", "Укажите " + f.loc.toLowerCase() + ": \"Я сейчас на месте\" или точку на карте");
     const tx = compose(); if (!errs.length && !tx) bad("text", "Добавьте описание");
     if (tx.length > 1000) bad("text", `Слишком длинно: ${tx.length} из 1000 знаков вместе с полями. Сократите описание`);
@@ -2630,8 +2860,12 @@ const CFG = window.NEAR_CONFIG || {};
     const btn = $("pubBtn"); btn.disabled = true; cr.busy = true;
     const prog = (m, frac) => { $("crProg").innerHTML = `<div>${esc(m)}</div>${frac != null ? `<div class="pbar"><i style="width:${Math.round(Math.min(1, frac) * 100)}%"></i></div>` : ""}`; };
     try {
+      // v16.8: срок акции и тип объявления о работе — отдельными полями (для правил актуальности)
+      const vRaw = t === "deal" ? val("valid") : null;
+      const validUntil = vRaw ? (/T/.test(vRaw) ? new Date(vRaw).toISOString() : vRaw + "T23:59:00+05:00") : null;
+      const jobKind = t === "job" ? (val("kind") === "seek" ? "seek" : "hire") : null;
       if (cr.edit) {
-        let np = await api.updatePost(cr.edit.id, { text, category: t, event });
+        let np = await api.updatePost(cr.edit.id, { text, category: t, event, ...(t === "deal" ? { validUntil } : {}), ...(jobKind ? { jobKind } : {}) });
         if (cr.files.length) { np = await api.addMedia(cr.edit.id, cr.files, cr.files.map((f) => f._edit || {}), prog); cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = []; $("crProg").textContent = ""; }
         cache.set(np.id, np); toast("✓ Изменения сохранены"); feedDirty = true; wide = null; if (mapReady) loadMapPosts(true);
         hist.pop(); openPostId = np.id; go("sv-post", false); openPost(np.id);
@@ -2640,7 +2874,7 @@ const CFG = window.NEAR_CONFIG || {};
       const { lat, lng } = cr.loc, exact = t === "meetup" ? cr.priv === "all" : !$("crFuzzy").classList.contains("on");
       const privPlace = t === "meetup" && cr.priv === "members" ? { lat, lng, name: $("crPlace").value.trim(), addr: cr.loc.addr || "" } : null;
       cr.started = true;
-      const p = await api.createPost({ category: t, text, lat, lng, files: cr.files, edits: cr.files.map((f) => f._edit || {}), event, exact, clientKey: cr.key }, prog);
+      const p = await api.createPost({ category: t, text, lat, lng, files: cr.files, edits: cr.files.map((f) => f._edit || {}), event, exact, clientKey: cr.key, validUntil, jobKind }, prog);
       cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
       // точное место встречи — первым сообщением в чат участников (его видят только участники)
       if (privPlace && p.event && p.event.chat_id) {
@@ -2656,7 +2890,7 @@ const CFG = window.NEAR_CONFIG || {};
       if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
       if (mapReady) loadMapPosts(true);
       // после публикации открываем саму публикацию
-      hist = [cr.prev || "v-feed"]; openPost(p.id); loadFeed();
+      cr.justPosted = p.id; hist = ["v-feed"]; openPost(p.id); loadFeed();
     } catch (e) { if (gateError(e)) { $("crProg").textContent = ""; return; } crError(e.message + (cr.started ? " · Нажмите кнопку еще раз — загрузка продолжится без дублей. Введенные данные сохранены" : "")); $("crProg").textContent = ""; saveDraft(); }
     finally { btn.disabled = false; cr.busy = false; }
   };
@@ -2775,12 +3009,12 @@ const CFG = window.NEAR_CONFIG || {};
   function ssSet(st) {
     const sh = $("statSheet"), bk = $("ssBack");
     if (!st) {
-      sh.classList.remove("half", "full", "dragging"); sh.style.translate = ""; bk.classList.remove("on"); ssState = null;
+      sh.classList.remove("ss-half", "ss-full", "dragging"); sh.style.translate = ""; bk.classList.remove("on"); ssState = null;
       setTimeout(() => { if (!ssState) { sh.hidden = true; bk.hidden = true; } }, 260);
       document.body.classList.remove("ss-open"); return;
     }
     sh.hidden = false; bk.hidden = false; document.body.classList.add("ss-open");
-    requestAnimationFrame(() => { sh.classList.toggle("half", st === "half"); sh.classList.toggle("full", st === "full"); bk.classList.add("on"); });
+    requestAnimationFrame(() => { sh.classList.toggle("ss-half", st === "half"); sh.classList.toggle("ss-full", st === "full"); bk.classList.add("on"); });
     ssState = st; if (st === "full") requestAnimationFrame(drawChart);
   }
   async function openStats(id) {
@@ -2876,7 +3110,7 @@ const CFG = window.NEAR_CONFIG || {};
     const pc = (v) => (sum ? Math.round(((v || 0) / sum) * 100) : 0);
     // вовлеченность: (лайки + комментарии + отправки + сохранения) / просмотры за тот же период
     const acts = (d.likes || 0) + (d.comments || 0) + (d.shares || 0) + (d.saves || 0);
-    const er = d.views ? ((acts / d.views) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : "—";
+    const er = d.views ? ((acts / d.views) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : "0%";
     const job = d.category === "job", meet = d.joins != null;
     const mini = (ic, col, v, lab) => `<div class="ss-m" style="--c:${col}"><span class="st-ic">${ST_IC[ic]}</span><b>${nfmt(v)}</b><small>${lab}</small></div>`;
     const big = (ic, col, v, lab) => `<div class="ss-b" style="--c:${col}"><span class="st-ic">${ST_IC[ic]}</span><b>${v}</b><small>${lab}</small></div>`;
@@ -2886,7 +3120,7 @@ const CFG = window.NEAR_CONFIG || {};
       <div class="st-cap" title="Все показатели — за этот период">${rangeLabel(d.series)}</div>
       <div class="ss-row2">${big("eye", "#a855f7", nfmt(d.views), "Просмотры")}${big("ppl", "#3da5ff", nfmt(d.reach), "Уникальные зрители")}</div>
       <div class="ss-four">${mini("heart", "#ff4d8d", d.likes, "Лайки")}${mini("cmt", "#3da5ff", d.comments, job ? "Отклики" : "Комменты")}${mini("send", "#ffb020", d.shares, "Отправки")}${mini("save", "#2bd47d", d.saves, "Сохранили")}</div>
-      <div class="ss-row2">${meet ? big("ppl", "#a63cff", nfmt(d.joins), "Присоединились") : ""}<div class="ss-b ss-er${meet ? "" : " wide"}" style="--c:#ff9a6b" title="(лайки + комментарии + отправки + сохранения) / просмотры"><span class="st-ic">${ST_IC.bolt}</span><b>${er}</b><small>Вовлеченность</small>${d.views ? `<small class="ss-er-n">${nfmt(acts)} ${actsWord(acts)} на ${nfmt(d.views)} ${viewsWord(d.views)}</small>` : ""}</div></div>
+      <div class="ss-row2">${meet ? big("ppl", "#a63cff", nfmt(d.joins), "Присоединились") : ""}<div class="ss-b ss-er${meet ? "" : " wide"}" style="--c:#ff9a6b" title="(лайки + комментарии + отправки + сохранения) / просмотры"><span class="st-ic">${ST_IC.bolt}</span><b>${er}</b><small>Вовлеченность</small>${d.views ? `<small class="ss-er-n">${nfmt(acts)} ${actsWord(acts)} на ${nfmt(d.views)} ${viewsWord(d.views)}</small>` : '<small class="ss-er-n">появится после первых просмотров</small>'}</div></div>
       <div class="ss-sec"><div class="ss-h"><span>Динамика просмотров</span>${d.views ? `<small>Пик: ${nfmt(pk.views)}</small>` : ""}</div>${d.views ? chartHtml(d) : '<div class="st-empty">Пока нет просмотров за этот период</div>'}</div>
       <div class="ss-sec"><div class="ss-h"><span>Источники просмотров</span></div>${sum ? `<div class="ss-stack">${SRC.map(([k, , c]) => (src[k] ? `<i style="flex:${src[k]};background:${c}"></i>` : "")).join("")}</div>
         <div class="ss-leg">${SRC.map(([k, n, c]) => `<div><span><i style="background:${c}"></i>${n}</span><b>${pc(src[k])}%</b></div>`).join("")}</div>` : '<div class="st-empty">Появятся, когда публикацию начнут смотреть</div>'}</div>
@@ -3730,25 +3964,202 @@ const CFG = window.NEAR_CONFIG || {};
     try { const n = await api.unreadCount(); $("bellBadge").textContent = n > 9 ? "9+" : n; $("bellBadge").classList.toggle("hidden", !n); } catch (e) {}
   }
   $("bellBtn").onclick = () => { if (!requireAuth("Войдите, чтобы видеть уведомления", { t: "notif" })) return; go("sv-notif"); };
+  /* v16.8: уведомления — компактно, как в Instagram и Threads, в цветах NEAR.
+     Аватар 44 px + значок действия, текст до трех строк, превью публикации 48 px, точка — непрочитанное.
+     Разделы "Сегодня / Вчера / На этой неделе / Ранее"; лайки и участники одной публикации — одной строкой.
+     Нажатие: лайк и встреча — публикация, комментарий — сам комментарий, подписка — профиль,
+     статистика — окно аналитики, модерация — причина. Свайп влево: прочитать или удалить
+     (удаляется только уведомление, сам лайк, комментарий и публикация остаются). */
+  const NF_C = { pink: "#ff4d8d", blue: "#3da5ff", violet: "#a855f7", green: "#2bd47d", orange: "#ffa53d", red: "#ff4d5e" };
+  const NF_SVG = {
+    heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.5 3 5 6.6 5c2.1 0 3.7 1.2 4.4 2.6h2C13.7 6.2 15.3 5 17.4 5 21 5 23.1 8.5 21.6 11.8 19.5 16.4 12 21 12 21z"/></svg>',
+    cmt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>',
+    ppl: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="4"/><path d="M1 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5z"/><circle cx="18" cy="9" r="3"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4.5"/><path d="M3 22c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="m5 12 5 5 9-10"/></svg>',
+    trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>',
+    cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="15.5" cy="15.5" r="2.5"/></svg>',
+    bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+  };
+  // тип → цвет, значок, раздел (что открывать)
+  const NF_T = {
+    like: ["pink", "heart", "post"], likes: ["pink", "heart", "post"],
+    comment: ["blue", "cmt", "cmt"], comments: ["blue", "cmt", "cmt"], reply: ["blue", "cmt", "cmt"],
+    join: ["violet", "ppl", "post"], event_members: ["violet", "ppl", "post"],
+    follow: ["green", "user", "user"], friend_accept: ["green", "user", "user"],
+    post_hidden: ["red", "shield", "mod"], media: ["red", "shield", "mod"], appeal: ["red", "shield", "mod"], sos_closed: ["green", "check", "post"],
+    stats_popular: ["violet", "trend", "stats"], event_soon: ["violet", "cal", "post"], event_full: ["violet", "ppl", "post"],
+    job_interest: ["green", "bag", "post"], deal_expiring: ["orange", "clock", "post"]
+  };
+  const NF_SMART = { stats_popular: "Ваша публикация набирает популярность", event_soon: "Скоро начнется встреча", event_full: "Все места на встречу заняты", job_interest: "Вашей вакансией заинтересовались", deal_expiring: "Срок вашей акции скоро истекает" };
+  const NF_GROUP = new Set(["like", "likes", "join", "event_members"]);
+  // фильтры вверху: все / комментарии / оценки / встречи
+  const NF_F = { all: null, cmt: ["comment", "comments", "reply"], like: ["like", "likes"], meet: ["join", "event_members", "event_soon", "event_full"] };
+  let nfData = [], nfGroups = [], nfPosts = new Map(), nfFilter = "all";
+  function nfSection(iso) {
+    const d = new Date(iso), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day(now) - day(d)) / 864e5);
+    return diff <= 0 ? "Сегодня" : diff === 1 ? "Вчера" : diff < 7 ? "На этой неделе" : "Ранее";
+  }
+  const nfShort = (iso) => { const s = (Date.now() - new Date(iso)) / 1000; return s < 60 ? "сейчас" : s < 3600 ? Math.floor(s / 60) + " мин" : s < 86400 ? Math.floor(s / 3600) + " ч" : s < 7 * 86400 ? Math.floor(s / 86400) + " д" : new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", ""); };
+  const nfQuote = (p) => { const t = p ? (p.text || "").split("\n")[0].trim() : ""; return t ? `"${esc(t.length > 32 ? t.slice(0, 32).trim() + "…" : t)}"` : "публикации"; };
+  // текст комментария: после первого ":" (старые и новые тексты сервера)
+  const nfBody = (n) => { const i = (n.text || "").indexOf(":"); return i >= 0 ? n.text.slice(i + 1).trim() : ""; };
+  function nfThumb(p) {
+    if (!p) return "";
+    const m = (p.media || []).find((x) => !x.state || x.state === "approved"), c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff4d5e" : c.c;
+    const src = m && (m.type === "video" ? m.poster || m.thumb : m.thumb || m.url);
+    return src && !shieldFor(m, p.user_id) ? `<span class="nf-th"><img src="${esc(src)}" alt="" loading="lazy"></span>`
+      : `<span class="nf-th nf-tile" style="--c:${col}">${CAT_IC[p.is_sos ? "sos" : p.category] || ""}</span>`;
+  }
+  const nfAgo = (iso) => { const t = nfShort(iso); return t === "сейчас" ? "только что" : / (мин|ч|д)$/.test(t) ? t + " назад" : t; };
+  const nfTitle = (p) => (p ? (p.text || "").split("\n")[0].trim() : "");
+  const nfNum = (v) => Number(v || 0).toLocaleString("ru-RU");
+  const nfWhen = (iso) => {
+    const d = new Date(iso), now = new Date(), same = (x, y) => x.toDateString() === y.toDateString(), tm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Almaty" });
+    return same(d, now) ? "сегодня в " + tm : same(d, new Date(now.getTime() + 864e5)) ? "завтра в " + tm : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) + " в " + tm;
+  };
+  // что написать в каждой строке: без окончаний "(а)", содержание комментария не сокращаем
+  function nfLines(n, p, many) {
+    const t = nfTitle(p), body = nfBody(n), m = n.meta || {};
+    switch (n.type) {
+      case "like": case "likes": return [many ? "Оценили вашу публикацию" : "Новый лайк вашей публикации", t];
+      case "comment": case "comments": return ["Новый комментарий", body ? `"${body}"` : t, !!body];
+      case "reply": return ["Ответ на ваш комментарий", body ? `"${body}"` : t, !!body];
+      case "join": case "event_members": return [many ? "Новые участники вашей встречи" : "Новый участник вашей встречи", t];
+      case "follow": return ["Новый подписчик", ""];
+      case "friend_accept": return ["Теперь вы друзья", ""];
+      case "stats_popular": return [m.views ? `${nfNum(m.views)} ${plural(+m.views, "просмотр", "просмотра", "просмотров")} за сутки` : body, t];
+      case "event_soon": return [m.starts_at ? "Начало " + nfWhen(m.starts_at) : body, t];
+      case "event_full": return [m.capacity ? `${m.going} из ${m.capacity} участников` : body, t];
+      case "job_interest": return [m.chats ? `${m.chats} ${plural(+m.chats, "человек начал", "человека начали", "человек начали")} общение` : body, t];
+      case "deal_expiring": return [m.expires_at ? "Действует до " + nfWhen(m.expires_at).replace(/^(сегодня|завтра) в/, "$1,") : body, t];
+      default: return [n.text || "", ""];
+    }
+  }
+  function nfRow(n, posts) {
+    const [ck, ic, act] = NF_T[n.type] || ["violet", "", "post"], col = NF_C[ck];
+    const p = posts.get(n.post_id), smart = NF_SMART[n.type], sys = !smart && !n.actor_id && !(n.actor && n.actor.id);
+    const actors = []; [n, ...n.more].forEach((x) => { const a = x.actor || {}; if (!actors.some((y) => y.id === a.id && y.name === a.name)) actors.push(a); });
+    const a0 = actors[0] || { name: "NEAR" }, many = actors.length > 1;
+    // буква аватара — по тому же имени, что написано рядом (@ник)
+    const face1 = (a) => ava({ ...a, name: a.nickname || a.name });
+    const handle = (a) => esc(a.nickname ? "@" + a.nickname : a.name || "NEAR");
+    let face, head;
+    if (smart) { face = `<span class="nf-ic" style="--c:${col}">${NF_SVG[ic]}</span>`; head = smart; }
+    else if (sys) { face = `<span class="nf-ic" style="--c:${col}">${NF_SVG[ic] || NF_SVG.shield}</span>`; head = "NEAR"; }
+    else { face = (many ? `<span class="nf-stack">${face1(actors[1])}${face1(a0)}</span>` : face1(a0)) + (ic ? `<i class="nf-b" style="--c:${col}">${NF_SVG[ic]}</i>` : ""); head = many ? `${handle(a0)} и еще ${actors.length - 1}` : handle(a0); }
+    const [l2, l3, isQuote] = nfLines(n, p, many);
+    const m0 = p && (p.media || []).find((x) => !x.state || x.state === "approved"), hasPic = m0 && (m0.type === "video" ? m0.poster || m0.thumb : m0.thumb || m0.url);
+    const ids = [n.id, ...n.more.map((x) => x.id)].join(",");
+    const nb = n.read ? 1 : 2;
+    return `<div class="nf-w" data-ids="${ids}" style="--nb:${nb}"><div class="nf-acts">${n.read ? "" : `<button type="button" data-nfread aria-label="Прочитать"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 13 4 4 8-9M10 15l2 2 9-10"/></svg>Прочитать</button>`}<button type="button" class="del" data-nfdel aria-label="Удалить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>Удалить</button></div>
+      <button type="button" class="nf${n.read ? "" : " unread"}" data-act="${act}" data-post="${n.post_id || ""}" data-user="${(act === "user" && (a0.id || n.actor_id)) || ""}" data-cid="${esc((n.meta && n.meta.comment_id) || "")}">
+        <span class="nf-face"${a0.id && !sys && !smart ? ` data-face="${a0.id}"` : ""}>${face}</span>
+        <span class="nf-t"><b class="nf-1${smart ? " sm" : ""}" translate="no">${head}</b>${l2 ? `<span class="nf-2${sys ? " sys" : ""}">${esc(l2)}</span>` : ""}${l3 ? `<span class="nf-3${isQuote ? " q" : ""}">${esc(l3)}</span>` : ""}<time>${nfAgo(n.created_at)}</time></span>
+        ${hasPic ? nfThumb(p) : ""}${n.read ? (hasPic ? "" : '<i class="nf-chev" aria-hidden="true">›</i>') : '<i class="nf-dot" aria-label="Не прочитано"></i>'}</button></div>`;
+  }
   async function renderNotifs() {
+    if (typeof nfFlush === "function") nfFlush();
     $("nfList").innerHTML = '<div class="spin"></div>';
     try {
-      // v15.2: старые заявки в друзья скрыты; подписки и взаимные подписки показываем
       const list = (await api.notifications()).filter((n) => n.type !== "friend_request");
-      const unread = list.filter((n) => !n.read).length;
-      $("nfSub").textContent = unread ? unread + " новых" : "все прочитано";
-      const ic = { like: "♥", likes: "♥", comment: "💬", comments: "💬", join: "🎉", event_members: "🎉", friend_request: "👋", friend_accept: "🤝", follow: "👤", post_hidden: "🛡", sos_closed: "✅", appeal: "⚖️", reply: "↩️" };
-      // группировка: лайки и участники одной публикации — одной строкой ("Айгерим и еще 2")
-      const GROUP = new Set(["like", "likes", "join", "event_members"]), groups = [];
-      list.forEach((n) => { const g = GROUP.has(n.type) && n.post_id && groups.find((x) => x.type === n.type && x.post_id === n.post_id); if (g) { g.more.push(n); if (!n.read) g.read = false; } else groups.push({ ...n, more: [] }); });
-      $("nfList").innerHTML = groups.length ? groups.map((n) => { const names = [...new Set([n.actor.name, ...n.more.map((x) => x.actor.name)])];
-        const who = names.length > 1 ? `${esc(names[0])} и еще ${names.length - 1}` : esc(names[0]);
-        return `<button class="res${n.read ? "" : " unread"}" data-post="${n.post_id || ""}" data-actor="${/^(friend|follow)/.test(n.type || "") ? (n.actor && n.actor.id) || n.actor_id || "" : ""}"><span class="e">${ic[n.type] || "🔔"}</span><div><b translate="no">${who}</b><span>${esc(n.text || "")} · ${timeAgo(n.created_at)}</span></div></button>`; }).join("")
-        : '<div class="empty"><b>Уведомлений пока нет</b>Здесь появятся лайки, комментарии и участники ваших событий</div>';
-      if (unread) { await api.markNotificationsRead(); refreshBadge(); }
+      nfData = list;
+      const groups = [];
+      list.forEach((n) => { const g = NF_GROUP.has(n.type) && n.post_id && groups.find((x) => x.type === n.type && x.post_id === n.post_id && nfSection(x.created_at) === nfSection(n.created_at)); if (g) { g.more.push(n); if (!n.read) g.read = false; } else groups.push({ ...n, more: [] }); });
+      const posts = new Map();
+      try { (await (api.postBriefs ? api.postBriefs(groups.map((g) => g.post_id)) : [])).forEach((p) => { posts.set(p.id, p); if (!cache.get(p.id)) cache.set(p.id, p); }); } catch (e) {}
+      groups.forEach((g) => { g.unread = !g.read || g.more.some((x) => !x.read); g.read = !g.unread; });
+      nfGroups = groups; nfPosts = posts;
+      nfDraw();
     } catch (e) { $("nfList").innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}</div>`; }
   }
-  $("nfList").onclick = (e) => { const b = e.target.closest("[data-post]"); if (!b) return; if (b.dataset.actor) { if (b.dataset.actor) openUser(b.dataset.actor); return; } if (b.dataset.post) openPost(b.dataset.post); };
+  function nfDraw() {
+    const f = NF_F[nfFilter], list = nfGroups.filter((g) => !g.gone && (!f || f.includes(g.type)));
+    qa("[data-nff]").forEach((b) => { const on = b.dataset.nff === nfFilter; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    let sec = "";
+    $("nfList").innerHTML = list.length ? list.map((n) => { const s0 = nfSection(n.created_at), h = s0 !== sec ? `<div class="nf-sec">${(sec = s0)}</div>` : ""; return h + nfRow(n, nfPosts); }).join("")
+      : nfGroups.length ? '<div class="empty"><b>Здесь пока пусто</b>В этом разделе уведомлений нет</div>'
+      : '<div class="empty"><b>Уведомлений пока нет</b>Здесь появятся лайки, комментарии и участники ваших событий</div>';
+    nfCount();
+  }
+  qa("[data-nff]").forEach((b) => (b.onclick = () => { nfFlush(); nfFilter = b.dataset.nff; nfDraw(); }));
+  const nfGroupOf = (w) => nfGroups.find((g) => [g.id, ...g.more.map((x) => x.id)].join(",") === w.dataset.ids);
+  function nfCount(drop) {
+    const k = nfGroups.filter((g) => !g.gone && g.unread).length;
+    if (drop) { const bb = $("bellBadge"), cur0 = parseInt(bb.textContent, 10) || 0, v = Math.max(0, cur0 - drop); bb.textContent = v > 9 ? "9+" : v; bb.classList.toggle("hidden", !v); }
+    $("nfSub").textContent = k ? k + " " + plural(k, "новое", "новых", "новых") : "все прочитано";
+    $("nfAll").hidden = !k;
+  }
+  function nfMarkRead(w, on = true) {
+    const ids = w.dataset.ids.split(","), b = w.querySelector(".nf");
+    const was = b.classList.contains("unread"); b.classList.toggle("unread", !on); const g0 = nfGroupOf(w); if (g0 && on) { g0.unread = false; g0.read = true; }
+    const ch = b.querySelector(".nf-chev"); if (on && !b.querySelector(".nf-th") && !ch) b.insertAdjacentHTML("beforeend", '<i class="nf-chev" aria-hidden="true">›</i>'); const d = b.querySelector(".nf-dot"); if (on && d) d.remove();
+    const rb = w.querySelector("[data-nfread]"); if (on && rb) { rb.remove(); w.style.setProperty("--nb", 1); }
+    nfCount(on && was ? ids.length : 0);
+    if (on) api.notifRead(ids).then(refreshBadge).catch(() => {});
+  }
+  $("nfAll").onclick = async () => { nfGroups.forEach((g) => { g.unread = false; g.read = true; }); qa(".nf-w", $("nfList")).forEach((w) => { const b = w.querySelector(".nf"); b.classList.remove("unread"); const d = b.querySelector(".nf-dot"); if (d) d.remove(); const rb = w.querySelector("[data-nfread]"); if (rb) { rb.remove(); w.style.setProperty("--nb", 1); } }); $("bellBadge").classList.add("hidden"); nfCount(); try { await api.notifRead(null); } catch (e) {} refreshBadge(); };
+  async function nfOpen(b) {
+    const act = b.dataset.act, pid = b.dataset.post;
+    if (act === "user" && b.dataset.user) return openUser(b.dataset.user);
+    if (act === "stats" && pid) { if (!cache.get(pid)) { try { const [p] = await api.postBriefs([pid]); if (p) cache.set(pid, p); } catch (e) {} } return openStats(pid); }
+    if (act === "mod") {
+      const w = b.closest(".nf-w"), n = nfData.find((x) => x.id === w.dataset.ids.split(",")[0]) || {};
+      openSheet("Почему ограничено", `<div class="nf-mod"><p>${esc(n.text || "Материал не прошел проверку правил NEAR.")}</p>${pid ? `<button type="button" class="btn btn-main" id="nfModPost">Открыть публикацию</button>` : ""}<button type="button" class="btn" id="nfModRules">Правила NEAR</button></div>`);
+      if ($("nfModPost")) $("nfModPost").onclick = () => { closeSheet(); openPost(pid); };
+      $("nfModRules").onclick = () => { closeSheet(); showRules(); };
+      return;
+    }
+    if (!pid) return;
+    if (act === "cmt") {
+      await openPost(pid, true);
+      const cid = b.dataset.cid;
+      if (cid) { for (let i = 0; i < 20; i++) { const el = $("csList").querySelector(`[data-cid="${cid}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2200); break; } await new Promise((r) => setTimeout(r, 150)); } }
+      return;
+    }
+    openPost(pid);
+  }
+  $("nfList").onclick = (e) => {
+    const w = e.target.closest(".nf-w"); if (!w) return;
+    if (e.target.closest("[data-nfdel]")) { nfDelete(w); return; }
+    if (e.target.closest("[data-nfread]")) { nfMarkRead(w, true); nfSwipe(w, 0); return; }
+    if (w.classList.contains("open")) { nfSwipe(w, 0); return; }
+    const b = w.querySelector(".nf");
+    if (b.classList.contains("unread")) nfMarkRead(w, true);
+    const f = e.target.closest("[data-face]"); if (f) return openUser(f.dataset.face);
+    nfOpen(b);
+  };
+  // удаление: строка скрывается сразу, на сервер уходит через 5 секунд, пока можно нажать "Отменить"
+  let nfUndo = null;
+  function nfFlush() { if (!nfUndo) return; const u = nfUndo; nfUndo = null; clearTimeout(u.t); $("nfUndo").classList.remove("on"); u.w.remove(); api.notifDelete(u.ids).then(refreshBadge).catch((er) => toast(er.message)); }
+  function nfDelete(w) {
+    nfFlush();
+    const ids = w.dataset.ids.split(","), unread = w.querySelector(".nf.unread") ? ids.length : 0;
+    nfSwipe(w, 0); w.classList.add("gone"); const g0 = nfGroupOf(w); if (g0) g0.gone = true;
+    nfUndo = { w, ids, unread, t: setTimeout(nfFlush, 5000) };
+    const bar = $("nfUndo"); bar.classList.remove("on"); void bar.offsetWidth; bar.classList.add("on"); nfCount(unread);
+  }
+  $("nfUndoBtn").onclick = () => { if (!nfUndo) return; const u = nfUndo; nfUndo = null; clearTimeout(u.t); $("nfUndo").classList.remove("on"); u.w.classList.remove("gone"); const g0 = nfGroupOf(u.w); if (g0) g0.gone = false; nfCount(); if (u.unread) refreshBadge(); };
+  window.addEventListener("pagehide", nfFlush);
+  // свайп влево открывает "Прочитать" и "Удалить", вправо — закрывает; открыт только один
+  function nfSwipe(w, x) { if (x < 0) x = -78 * (+getComputedStyle(w).getPropertyValue("--nb") || 1); qa(".nf-w.open", $("nfList")).forEach((o) => { if (o !== w) { o.classList.remove("open"); o.querySelector(".nf").style.transform = ""; } }); w.classList.toggle("open", x < 0); w.querySelector(".nf").style.transform = x < 0 ? `translateX(${x}px)` : ""; }
+  (function () {
+    let w = null, x0 = 0, y0 = 0, dx = 0, lock = null;
+    const list = $("nfList"); let OPEN = -144;
+    list.addEventListener("touchstart", (e) => { w = e.target.closest(".nf-w"); if (!w) return; OPEN = -78 * (+getComputedStyle(w).getPropertyValue("--nb") || 1); x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; lock = null; }, { passive: true });
+    list.addEventListener("touchmove", (e) => {
+      if (!w) return; const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+      if (lock == null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) lock = Math.abs(mx) > Math.abs(my) ? "x" : "y";
+      if (lock !== "x") return;
+      dx = Math.min(0, Math.max(OPEN - 30, mx + (w.classList.contains("open") ? OPEN : 0)));
+      const b = w.querySelector(".nf"); w.classList.add("swiping"); b.style.transition = "none"; b.style.transform = `translateX(${dx}px)`;
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    list.addEventListener("touchend", () => { if (!w || lock !== "x") { w = null; return; } const b = w.querySelector(".nf"); b.style.transition = ""; const ww = w; setTimeout(() => ww.classList.remove("swiping"), 250); nfSwipe(w, dx < OPEN / 2 ? OPEN : 0); w = null; });
+  })();
 
 /* ===== 70-profile.js ===== */
 /* =====================================================
@@ -3923,8 +4334,10 @@ const CFG = window.NEAR_CONFIG || {};
         <div class="srow"><span class="si">🟢</span><span class="st2"><b>Показывать, когда я был(а) в сети</b><small>если выключить, вы тоже не будете видеть статус других</small></span>${tg("show_seen", user.show_seen !== false)}</div>
         <div class="srow"><span class="si">🎯</span><span class="st2"><b>Скрывать точное место в новых публикациях</b><small>метка смещается примерно на 200 м</small></span>${tg("fuzz_default", prefs.fuzz_default ?? true)}</div>
         ${row("sBlocked", "🚫", "Заблокированные", "")}
-        ${row("sHidden", "🙈", "Скрытые публикации", hiddenPosts.size ? hiddenPosts.size + " скрыто · нажмите, чтобы вернуть все" : "нет скрытых", "")}</div>
-        <div class="srow"><span class="si">📊</span><span class="st2"><b>Анонимная статистика</b><small>помогает улучшать NEAR: без email, текстов и точного места</small></span>${tg("stats", Obs.on())}</div>
+        <div class="srow"><span class="si">✨</span><span class="st2"><b>Персональные рекомендации</b><small>учитывать, что вы читаете, сохраняете и пропускаете. Если выключить, действия перестанут собираться</small></span>${tg("rec_personal", RecSig.personal)}</div>
+        ${row("sRecReset", "♻️", "Сбросить рекомендации", "удалить историю действий и профиль интересов", "")}
+        ${row("sHidden", "🙈", "Скрытые публикации", hiddenPosts.size ? hiddenPosts.size + " скрыто · нажмите, чтобы вернуть все" : "нет скрытых", "")}
+        <div class="srow"><span class="si">📊</span><span class="st2"><b>Анонимная статистика</b><small>помогает улучшать NEAR: без email, текстов и точного места</small></span>${tg("stats", Obs.on())}</div></div>
       ${pushSection()}
       <div class="sgrp"><div class="sg-t">Уведомления в приложении</div>${notif}
         <div class="s-note">Звуки и сигналы — пока NEAR открыт. Уведомления на заблокированный телефон — в разделе выше.</div></div>
@@ -3967,7 +4380,11 @@ const CFG = window.NEAR_CONFIG || {};
     });
     bindPushSection();
     on("sBlocked", blockedSheet); on("sRules", showRules); on("sPriv", showPrivacy); on("sOnb", () => maybeOnboard(true)); on("sReset", resetDemo);
-    on("sHidden", () => { if (!hiddenPosts.size) return; hiddenPosts.clear(); saveHidden(); renderSettings(); feedDirty = true; toast("Скрытые публикации снова в ленте"); });
+    on("sRecReset", async () => {
+      if (!(await confirmSheet("Сбросить рекомендации?", "Удалим историю ваших действий с публикациями и сформированный профиль интересов. Скрытые публикации останутся скрытыми, подписки не изменятся.", "Сбросить", true))) return;
+      try { RecSig.clearQueue(); await api.recReset(); toast("♻️ Рекомендации сброшены"); } catch (e) { toast(e.message); }
+    });
+    on("sHidden", () => { if (!hiddenPosts.size) return; hiddenPosts.clear(); saveHidden(); if (api.recUnhideAll) api.recUnhideAll().catch(() => {}); renderSettings(); feedDirty = true; toast("Скрытые публикации снова в ленте"); });
     on("sHelp", () => { if (CFG.SUPPORT_EMAIL) location.href = "mailto:" + CFG.SUPPORT_EMAIL + "?subject=" + encodeURIComponent("NEAR: вопрос"); else toast("Пока поддержка через модераторов: нажмите ⚑ на любой публикации"); });
     on("sAll", async () => { if (!(await confirmSheet("Выйти на всех устройствах?", "Сеансы на всех телефонах и компьютерах завершатся. Войти можно будет снова.", "Выйти везде", true))) return; try { const was = user.id; Conv.unsub(); await api.signOutAll(); user = null; Cache.wipe(was); cache.clear(); onUserChange(); hist = []; go("v-feed", false); toast("Вы вышли на всех устройствах"); } catch (e) { toast(e.message); } });
     on("sMod", () => go("sv-mod")); on("sSec", () => Shield.center()); on("sShield", () => ShieldAdmin.open());
@@ -3976,6 +4393,11 @@ const CFG = window.NEAR_CONFIG || {};
       const k = t.dataset.tg, val = !t.classList.contains("on"); t.classList.toggle("on", val);
       if (k === "show_seen") { try { user = await api.updateProfile({ show_seen: val }); toast(val ? "Статус \"в сети\" виден соседям" : "Статус \"в сети\" скрыт"); } catch (e) { t.classList.toggle("on", !val); toast(e.message); } return; }
       if (k === "stats") { try { localStorage.setItem("near_stats", val ? "1" : "0"); } catch (e) {} return; }
+      if (k === "rec_personal") {
+        try { await api.recSetPersonal(val); RecSig.setPersonal(val); toast(val ? "Персональные рекомендации включены" : "Персональные рекомендации выключены. Действия больше не собираются"); }
+        catch (e) { t.classList.toggle("on", !val); toast(e.message); }
+        return;
+      }
       if (k === "v_subs") { t.classList.remove("on"); toast("Субтитры появятся в следующем обновлении"); return; }
       prefs[k] = val; savePrefs();
       if (k === "sound" && val) Sound.play("notif");
@@ -4401,6 +4823,7 @@ const CFG = window.NEAR_CONFIG || {};
     if (!requireAuth("Войдите, чтобы писать друзьям")) return;
     try {
       const cid = await api.dmOpen(userId);
+      RecSig.jobChat(userId);
       let info = (await api.chatList().catch(() => [])).find((c) => c.id === cid);
       if (!info) { const p = await api.getProfile(userId).catch(() => ({})); info = { id: cid, kind: "dm", title: "Личный чат", other_id: userId, other_nick: p.nickname || p.name, other_avatar: p.avatar_url, other_seen: p.last_seen_at, friend: true }; }
       await openConv(cid, { info });
@@ -5155,7 +5578,7 @@ const CFG = window.NEAR_CONFIG || {};
     I18N.start();
     try {
       if (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && CFG.ENV !== "demo" && !window.supabase) await loadScript("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js");
-      user = await N.start(); api = N.api; loadHidden(); loadPrefs();
+      user = await N.start(); api = N.api; loadHidden(); loadPrefs(); RecSig.refresh();
     } catch (e) { fatal(/^(load|timeout) /.test(e.message) ? "Не удалось подключиться к серверу. Проверьте интернет и попробуйте снова." : N.ruError(e)); return; }
     if (api.mode === "local") $("demoStrip").classList.remove("hidden");
     hideDemoSections();
