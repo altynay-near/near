@@ -1,7 +1,7 @@
 // NEAR service worker (v12): оболочка приложения — сначала сеть, без интернета — сохраненная копия;
 // фото публикаций, шрифты и библиотеки — из кэша; push-уведомления.
 // Все кэши NEAR называются "near-*": при обновлении удаляются только старые кэши NEAR, чужие кэши сайта не трогаем.
-const V = "v16.9.1";  // v14.9: закрытые медиа (staging, подписанные ссылки) и видео не кэшируются
+const V = "v16.9.2";  // v14.9: закрытые медиа (staging, подписанные ссылки) и видео не кэшируются
 const CACHE = "near-shell-" + V, IMG = "near-img-v2", LIB = "near-lib-v1";
 const IMG_MAX = 300, IMG_BYTES = 60 * 1048576, IMG_TTL = 7 * 86400e3; // фото: до 300 файлов, 60 МБ и 7 дней
 const SHELL = ["./app.html", "./css/app.min.css", "./css/near.min.css", "./js/config.min.js", "./js/i18n.min.js", "./js/data.min.js", "./js/app.min.js",
