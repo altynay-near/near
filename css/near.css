@@ -2358,3 +2358,11 @@ body:not(.in-notif) .nf-undo{display:none}
 #v-feed .who-sub .ago::before{content:none}
 #pickQ{-webkit-appearance:none;appearance:none}
 #pickQ::-webkit-search-decoration,#pickQ::-webkit-search-cancel-button,#pickQ::-webkit-search-results-button{-webkit-appearance:none;display:none}
+.nf-sort{flex-shrink:0;display:inline-flex;align-items:center;gap:5px;padding:7px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--text);font-size:12.5px;font-weight:700;margin-left:auto}
+.nf-sort svg{color:#c79bff}
+.nf-h .nf-all{margin-left:6px}
+.opt-row.on{color:#c79bff}
+.nf-sort{width:36px;height:36px;padding:0;justify-content:center;position:relative}
+.nf-sort svg{width:18px;height:18px}
+.nf-sort.on::after{content:"";position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:#e94bd8}
+.nf-h>div{min-width:0}
