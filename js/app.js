@@ -3,7 +3,7 @@
   "use strict";
 /* ===== 00-core.js ===== */
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.8";
+  const APP_VERSION = "16.9";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -1142,7 +1142,8 @@ const CFG = window.NEAR_CONFIG || {};
       if (m.type === "video") return videoSlide(p, m, i);
       if (m.state && m.state !== "approved") return stateSlide(p, m, i);
       if (sh) return `<div class="gs blur-wrap" data-reveal data-i="${i}"><img data-src="${esc(m.thumb || m.url)}" alt="" decoding="async"><div class="shield${m.sensitive ? " sens" : ""}">${sh}<button type="button">${m.sensitive ? "Показать изображение" : "Показать"}</button></div></div>`;
-      return `<div class="gs" data-img data-i="${i}"><img data-src="${esc(m.url)}"${m.thumb && m.thumb !== m.url ? ` data-thumb="${esc(m.thumb)}"` : ""} alt="" decoding="async"></div>`;
+      const fit = m.w && m.h && Math.abs(m.h / m.w - r) / r > 0.03;   // v16.9: фото другого формата — целиком на размытом фоне, без обрезки
+      return `<div class="gs${fit ? " fit" : ""}" data-img data-i="${i}"><i class="gs-bg" style="background-image:url('${esc(m.thumb || m.url)}')"></i><img data-src="${esc(m.url)}"${m.thumb && m.thumb !== m.url ? ` data-thumb="${esc(m.thumb)}"` : ""} alt="" decoding="async"></div>`;
     }).join("");
     return `<div class="gal" data-gal="${p.id}" style="--r:${r.toFixed(3)}"><div class="gal-track">${slides}</div>${metaOverlay(p)}${n > 1 ? `<span class="gal-n">1/${n}</span><div class="gal-dots">${p.media.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}<div class="heart-burst">${IC.heartOn}</div></div>`;
   }
@@ -1259,7 +1260,7 @@ const CFG = window.NEAR_CONFIG || {};
     const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
     return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}${CMP_CATS.has(p.category) && !p.is_sos ? " cmpc" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
-        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}<em class="ago">${timeAgo(p.created_at).replace(/\s*назад$/, "")}</em></b><span class="who-sub"><span class="ws-d">${esc(nearestDistrict(p) || "Алматы")}</span>&nbsp;·&nbsp;<button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
+        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}</b><span class="who-sub"><span class="ws-d">${esc(nearestDistrict(p) || "Алматы")}</span>&nbsp;·&nbsp;<button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button><em class="ago">&nbsp;·&nbsp;${timeAgo(p.created_at).replace(/\s*назад$/, "").replace("только что", "сейчас")}</em>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
         ${tag}
         <button class="pmenu" data-pmenu="${p.id}" aria-label="Меню публикации">${IC.more}</button></header>
       <div class="post-body">
@@ -2220,7 +2221,7 @@ const CFG = window.NEAR_CONFIG || {};
      экран публикации: заголовок, описание, параметры, место, медиа, действия, комментарии
      ===================================================== */
   const PD_IC = { pin: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>', share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>', send: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>', edit: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>', undo: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>', cmt: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' };
-  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место события", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район обсуждения" };
+  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место события", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район" };
   let pdComments = [], pdReply = null;
   function renderDetail(p) {
     const c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff3b5c" : c.c, mine = user && user.id === p.user_id;
@@ -2229,7 +2230,7 @@ const CFG = window.NEAR_CONFIG || {};
     const status = cfg.st ? `<span class="pc-st${st.done ? " done" : ""}">${cfg.st[st.done ? 1 : 0]}</span>` : st.done ? `<span class="pc-st done">${cfg.done(st)}</span>` : "";
     const hiddenNote = p.status === "hidden" ? `<div class="warn-banner red" style="margin:0 0 12px">Публикация скрыта и ждет проверки модератора. Ее видите только вы${user && user.is_mod ? " и модераторы" : ""}.${mine ? '<div class="wb-acts"><button id="pdAppeal">Обжаловать</button></div>' : ""}</div>` : "";
     const place = t.kv["место"] || t.kv["где"];
-    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span></button><button type="button" class="pc-2gis pd-route" data-route="${p.id}" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`;
+    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"}${mine ? "" : " · " + fmtDist(D(p)) + " от вас"}</span></span></button><button type="button" class="pc-2gis pd-route" data-route="${p.id}" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`;
     const info = p.category === "talk" ? "" : pcInfo(p, t, st, col);   // у обсуждения счетчики уже есть в строке действий
     // главное действие: встреча — вступить/чат/управлять; потеряно, найдено, обсуждение — написать в комментарии
     let main = "";
@@ -2607,6 +2608,7 @@ const CFG = window.NEAR_CONFIG || {};
 
   /* ---------- открыть форму ---------- */
   function openCreate({ type, edit } = {}) {
+    if (upJob && !edit) { if (upJob.err) { go("v-create"); return; } toast("Подождите, предыдущая публикация еще загружается"); return; }
     cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url));
     cr.files = []; cr.fmt = "orig"; cr.fsel = 0; cr.edit = edit || null; $("crProg").textContent = "";
     if (cr.key && cr.started && !edit) api.abandonDraft && api.abandonDraft(cr.key).catch(() => {});
@@ -2708,29 +2710,42 @@ const CFG = window.NEAR_CONFIG || {};
   }
   function applyFmt() {
     const R = postRatio();
-    cr.files.forEach((f) => { if (!isImgFile(f)) return; const c = (f._edit && f._edit.crop) || {}; f._edit = { ...(f._edit || {}), aspect: cr.fmt || "orig", crop: { r: +R.toFixed(4), fx: c.fx == null ? 0.5 : c.fx, fy: c.fy == null ? 0.5 : c.fy } }; });
+    const fm = cr.fmt || "orig";
+    // v16.9: "Оригинал" никогда не обрезает фото — в ленте оно показывается целиком (вытянутое — на размытом фоне)
+    cr.files.forEach((f) => { if (!isImgFile(f)) return; const c = (f._edit && f._edit.crop) || f._fc || {}; if (f._edit && f._edit.crop) f._fc = f._edit.crop; f._edit = { ...(f._edit || {}), aspect: fm, crop: fm === "orig" ? null : { r: +R.toFixed(4), fx: c.fx == null ? 0.5 : c.fx, fy: c.fy == null ? 0.5 : c.fy } }; });
   }
   function renderFmt() {
     const box = $("crFmt"), imgs = cr.files.map((f, i) => [f, i]).filter(([f]) => isImgFile(f));
     if (!imgs.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
     if (!imgs.some(([, i]) => i === cr.fsel)) cr.fsel = imgs[0][1];
-    const f = cr.files[cr.fsel], R = postRatio(), c = f._edit.crop, fm = cr.fmt || "orig";
-    const tall = fm === "orig" && f === cr.files[0] && f._iw && (f._ih / f._iw > 1.25 || f._ih / f._iw < 0.5625);
+    const f = cr.files[cr.fsel], R = postRatio(), fm = cr.fmt || "orig", orig = fm === "orig" && !(cr.edit && (cr.edit.media || []).length), c = (f._edit && f._edit.crop) || { fx: 0.5, fy: 0.5 };
+    const fr = f._iw ? f._ih / f._iw : R, fits = Math.abs(fr - R) / R < 0.03;
     box.classList.remove("hidden");
     box.innerHTML = `<div class="crf-h"><b>Как будет в ленте</b><div class="crf-seg${cr.edit && (cr.edit.media || []).length ? " hidden" : ""}" role="radiogroup" aria-label="Формат фото">${FMTS.map(([k, t]) => `<button type="button" role="radio" aria-checked="${k === fm}" class="${k === fm ? "on" : ""}" data-fmt="${k}">${t}</button>`).join("")}</div></div>
-      <div class="crf-box" id="crfBox" style="aspect-ratio:1/${R.toFixed(4)}"><img src="${f._url}" alt="" draggable="false" style="object-position:${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%"><i class="crf-grid"></i></div>
-      <small class="crf-note">${tall ? "Фото слишком вытянутое: в ленте оно покажется в формате " + (f._ih / f._iw > 1.25 ? "4:5" : "16:9") + ". " : ""}Перетащите фото, чтобы выбрать кадр${imgs.length > 1 ? ` · фото ${imgs.findIndex(([, i]) => i === cr.fsel) + 1} из ${imgs.length}, нажмите на миниатюру, чтобы выбрать другое` : ""}</small>`;
+      <div class="crf-box${orig ? " fit" : ""}" id="crfBox" style="aspect-ratio:1/${R.toFixed(4)}">${orig && !fits ? `<i class="gs-bg" style="background-image:url('${f._url}')"></i>` : ""}<img src="${f._url}" alt="" draggable="false" style="object-position:${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%">${orig ? "" : '<i class="crf-grid"></i><button type="button" class="crf-hint">Нажмите, чтобы сдвинуть кадр</button>'}</div>
+      <small class="crf-note">${orig ? (fits ? "Фото выйдет целиком, без обрезки" : "Фото выйдет целиком, по краям будет размытый фон. Чтобы заполнить кадр, выберите " + (fr > 1.25 ? "4:5" : "1:1")) : "Нажмите на фото и перетащите, чтобы выбрать кадр"}${imgs.length > 1 ? ` · фото ${imgs.findIndex(([, i]) => i === cr.fsel) + 1} из ${imgs.length}, нажмите на миниатюру, чтобы выбрать другое` : ""}</small>`;
     const b = $("crfBox"), img = b.querySelector("img");
-    let s0 = null;
-    b.onpointerdown = (e) => { if (!f._iw) return; b.setPointerCapture(e.pointerId); s0 = { x: e.clientX, y: e.clientY, fx: c.fx, fy: c.fy }; b.classList.add("drag"); };
+    // v16.9: кадр двигается только после нажатия на фото — при прокрутке формы фото случайно не сдвигается
+    let s0 = null, act = false;
+    const setAct = (v) => { act = v; b.classList.toggle("act", v); const h = b.querySelector(".crf-hint"); if (h) h.textContent = v ? "Готово" : "Нажмите, чтобы сдвинуть кадр"; if (!v) queueDraft(); };
+    const offAct = (e) => { if (!document.body.contains(b)) return document.removeEventListener("pointerdown", offAct, true); if (act && !b.contains(e.target)) setAct(false); };
+    document.addEventListener("pointerdown", offAct, true);
+    b.onpointerdown = (e) => {
+      if (!f._iw || orig) return;
+      if (e.target.closest(".crf-hint")) { e.stopPropagation(); if (act) { setAct(false); s0 = null; return; } }
+      if (!act) { s0 = { tap: true, x: e.clientX, y: e.clientY }; return; }
+      b.setPointerCapture(e.pointerId); s0 = { x: e.clientX, y: e.clientY, fx: c.fx, fy: c.fy }; b.classList.add("drag");
+    };
     b.onpointermove = (e) => {
       if (!s0) return;
+      if (s0.tap) { if (Math.abs(e.clientX - s0.x) + Math.abs(e.clientY - s0.y) > 8) s0 = null; return; }   // это прокрутка, а не нажатие
       const W = b.clientWidth, H = b.clientHeight, k = Math.max(W / f._iw, H / f._ih), ox = f._iw * k - W, oy = f._ih * k - H;
       if (ox > 1) c.fx = Math.min(1, Math.max(0, s0.fx - (e.clientX - s0.x) / ox));
       if (oy > 1) c.fy = Math.min(1, Math.max(0, s0.fy - (e.clientY - s0.y) / oy));
       img.style.objectPosition = `${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%`;
     };
-    b.onpointerup = b.onpointercancel = () => { if (s0) { s0 = null; b.classList.remove("drag"); queueDraft(); } };
+    b.onpointerup = (e) => { if (!s0) return; const tap = s0.tap; s0 = null; b.classList.remove("drag"); if (tap && e.type === "pointerup") setAct(true); };
+    b.onpointercancel = () => { s0 = null; b.classList.remove("drag"); };
     qa("[data-fmt]", box).forEach((x) => (x.onclick = () => { cr.fmt = x.dataset.fmt; applyFmt(); renderFmt(); }));
   }
   $("mediaRow").addEventListener("click", (e) => {
@@ -2841,6 +2856,51 @@ const CFG = window.NEAR_CONFIG || {};
     if ((t === "found" || t === "lost") && /(?:\d[ -]?){12,19}/.test(tx)) bad("text", "Похоже на номер документа, ИИН или карты. Уберите его — владелец назовет данные сам");
     return errs;
   }
+
+  /* ---------- v16.9: фоновая загрузка публикации (карточка сверху ленты) ---------- */
+  let upJob = null;
+  function upDraw(st, msg, frac) {
+    const el = $("upCard"); if (!el || !upJob) return;
+    el.classList.remove("hidden", "done", "err", "gone"); if (st !== "run") el.classList.add(st);
+    const th = upJob.thumb ? `<span class="up-th" style="background-image:url('${upJob.thumb}')"></span>` : `<span class="up-th ic" style="--c:${upJob.col}">${CAT_IC[upJob.args.category] || ""}</span>`;
+    const head = st === "done" ? "✓ Опубликовано" : st === "err" ? "Не удалось опубликовать" : "Публикуем...";
+    const sub = st === "err" ? esc(msg || "") : esc(upJob.title.slice(0, 60));
+    el.innerHTML = `<div class="up-in">${th}<div class="up-t"><b>${head}</b><small>${sub}</small></div>${st === "err" ? '<div class="up-acts"><button type="button" data-up="edit">Изменить</button><button type="button" class="pri" data-up="retry">Повторить</button></div>' : ""}</div>${st === "err" ? "" : `<div class="up-bar${frac == null && st === "run" ? " ind" : ""}"><i style="width:${st === "done" ? 100 : Math.round(Math.min(1, frac || 0) * 100)}%"></i></div>`}`;
+  }
+  $("upCard").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-up]"); if (!b || !upJob) return;
+    if (b.dataset.up === "retry") runUpload();
+    else { hist = ["v-feed"]; go("v-create"); }
+  });
+  async function runUpload() {
+    const job = upJob; if (!job) return;
+    job.err = false; cr.busy = true; cr.started = true; upDraw("run", "", 0.02);
+    try {
+      const p = await api.createPost(job.args, (m, frac) => upDraw("run", m, frac));
+      cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
+      const privPlace = job.privPlace;
+      if (privPlace && p.event && p.event.chat_id) {
+        const txt = "📍 Точное место события: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
+        api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
+      }
+      job.args.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); if (cr.files === job.args.files || cr.files.every((f) => job.args.files.includes(f))) cr.files = [];
+      $("crProg").textContent = ""; $("crText").value = ""; $("crName").value = ""; $("crPlace").value = ""; cr.v = {}; cr.open = {}; cr.loc = null; clearDraft();
+      Obs.track("post_created", { category: p.category, count: p.media.length }); usefulAction("post");
+      const waits = p.status === "draft" || p.media.some((m) => m.state && m.state !== "approved");
+      upDraw("done");
+      if (waits) toast("⏳ Отправлено. Видео обрабатывается и проверяется — опубликуем, когда все файлы пройдут проверку");
+      wide = null; feedDirty = true;
+      if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
+      if (mapReady) loadMapPosts(true);
+      upJob = null;
+      await loadFeed();
+      const el = document.querySelector(`#posts .post[data-post="${p.id}"]`); if (el) { el.classList.add("just"); setTimeout(() => el.classList.remove("just"), 2200); }
+      setTimeout(() => { const c = $("upCard"); if (!c || upJob) return; c.classList.add("gone"); setTimeout(() => { if (!upJob) c.classList.add("hidden"); }, 260); }, 900);
+    } catch (e) {
+      if (gateError(e)) { upJob = null; $("upCard").classList.add("hidden"); hist = ["v-feed"]; go("v-create"); return; }
+      job.err = true; saveDraft(); upDraw("err", e.message || "Нет соединения");
+    } finally { cr.busy = false; }
+  }
   /* ---------- публикация ---------- */
   $("pubBtn").onclick = async () => {
     if (cr.busy) return; // повторное нажатие во время отправки
@@ -2873,24 +2933,12 @@ const CFG = window.NEAR_CONFIG || {};
       }
       const { lat, lng } = cr.loc, exact = t === "meetup" ? cr.priv === "all" : !$("crFuzzy").classList.contains("on");
       const privPlace = t === "meetup" && cr.priv === "members" ? { lat, lng, name: $("crPlace").value.trim(), addr: cr.loc.addr || "" } : null;
-      cr.started = true;
-      const p = await api.createPost({ category: t, text, lat, lng, files: cr.files, edits: cr.files.map((f) => f._edit || {}), event, exact, clientKey: cr.key, validUntil, jobKind }, prog);
-      cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
-      // точное место встречи — первым сообщением в чат участников (его видят только участники)
-      if (privPlace && p.event && p.event.chat_id) {
-        const txt = "📍 Точное место события: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
-        api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
-      }
-      cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = [];
-      $("crProg").textContent = ""; $("crText").value = ""; $("crName").value = ""; $("crPlace").value = ""; cr.v = {}; cr.open = {}; cr.loc = null; clearDraft();
-      Obs.track("post_created", { category: p.category, count: p.media.length }); usefulAction("post");
-      const waits = p.status === "draft" || p.media.some((m) => m.state && m.state !== "approved");
-      toast(waits ? "⏳ Отправлено. Видео обрабатывается и проверяется — опубликуем, когда все файлы пройдут проверку" : "✓ Опубликовано");
-      feedCat = "all"; renderModeBar(); wide = null; feedDirty = true;
-      if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
-      if (mapReady) loadMapPosts(true);
-      // после публикации открываем саму публикацию
-      cr.justPosted = p.id; hist = ["v-feed"]; openPost(p.id); loadFeed();
+      // v16.9: как в Instagram — сразу в ленту, загрузка идет карточкой сверху ленты
+      const files = cr.files.slice(), f0 = files.find(isImgFile);
+      upJob = { args: { category: t, text, lat, lng, files, edits: files.map((f) => f._edit || {}), event, exact, clientKey: cr.key, validUntil, jobKind }, privPlace, thumb: f0 ? f0._url : null, col: (CATS[t] || CATS.talk).c, title: pcParse({ text, category: t }).title || "" };
+      feedCat = "all"; renderModeBar(); hist = ["v-feed"]; go("v-feed", false); const fv = $("v-feed"); if (fv) fv.scrollTo({ top: 0 });
+      btn.disabled = false; runUpload();
+      return;
     } catch (e) { if (gateError(e)) { $("crProg").textContent = ""; return; } crError(e.message + (cr.started ? " · Нажмите кнопку еще раз — загрузка продолжится без дублей. Введенные данные сохранены" : "")); $("crProg").textContent = ""; saveDraft(); }
     finally { btn.disabled = false; cr.busy = false; }
   };
@@ -3110,8 +3158,8 @@ const CFG = window.NEAR_CONFIG || {};
     const pc = (v) => (sum ? Math.round(((v || 0) / sum) * 100) : 0);
     // вовлеченность: (лайки + комментарии + отправки + сохранения) / просмотры за тот же период
     const acts = (d.likes || 0) + (d.comments || 0) + (d.shares || 0) + (d.saves || 0);
-    const er = d.views ? ((acts / d.views) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : "0%";
-    const job = d.category === "job", meet = d.joins != null;
+    const er = d.views ? ((acts / d.views) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : acts ? "—" : "0%";
+    const job = d.category === "job", meet = d.joins != null && (d.category === "meetup" || d.category === "event");
     const mini = (ic, col, v, lab) => `<div class="ss-m" style="--c:${col}"><span class="st-ic">${ST_IC[ic]}</span><b>${nfmt(v)}</b><small>${lab}</small></div>`;
     const big = (ic, col, v, lab) => `<div class="ss-b" style="--c:${col}"><span class="st-ic">${ST_IC[ic]}</span><b>${v}</b><small>${lab}</small></div>`;
     const pk = (d.series || []).reduce((a, x) => (x.views > a.views ? x : a), { views: 0 });
@@ -3197,11 +3245,55 @@ const CFG = window.NEAR_CONFIG || {};
     });
     return st;
   }
+  // v16.9: подробная ночная карта на основе OpenFreeMap Liberty — заведения (значки и названия), названия улиц, номера домов
+  function tuneLib(st) {
+    const C = { bg: "#12131c", res: "#161723", land: "#181a27", water: "#13233d", waterLine: "#1b3152", park: "#132a20", bld: "#1d1f2e", bldLine: "#2a2d42",
+      minor: "#2a2e44", path: "#262a3f", sec: "#353a56", major: "#454b6e", motor: "#6a4fa0", casing: "#0c0d14", rail: "#2c2f45", label: "#a3a9c6", poi: "#c7b8f0", place: "#e2e4f3", wlabel: "#5f86bd" };
+    st.layers = st.layers.filter((l) => l.type !== "raster" && l.type !== "fill-extrusion");
+    st.layers.forEach((l) => {
+      const id = l.id, p = (l.paint = l.paint || {});
+      if (l.type === "background") { p["background-color"] = C.bg; return; }
+      if (l.type === "fill") {
+        delete p["fill-pattern"]; p["fill-opacity"] = 1;
+        if (id === "water") p["fill-color"] = C.water;
+        else if (id === "building") { p["fill-color"] = C.bld; p["fill-outline-color"] = C.bldLine; }
+        else if (/grass|wetland/.test(id)) { p["fill-color"] = "#17201f"; p["fill-opacity"] = 0.9; }   // газоны во дворах — едва заметно, чтобы карта не была зеленой
+        else if (/park|wood/.test(id)) { p["fill-color"] = C.park; p["fill-opacity"] = 0.95; }
+        else if (id === "landuse_residential") p["fill-color"] = C.res;
+        else if (/aeroway/.test(id)) p["fill-color"] = C.bld;
+        else if (/road_area/.test(id)) p["fill-color"] = C.path;
+        else p["fill-color"] = C.land;
+        return;
+      }
+      if (l.type === "line") {
+        delete p["line-pattern"];
+        let c = C.minor;
+        if (/casing/.test(id)) c = C.casing;
+        else if (/waterway/.test(id)) c = C.waterLine;
+        else if (/park_outline/.test(id)) c = C.park;
+        else if (/boundary/.test(id)) c = "#3a3d55";
+        else if (/rail|hatching|cablecar/.test(id)) c = C.rail;
+        else if (/motorway/.test(id)) c = C.motor;
+        else if (/trunk_primary/.test(id)) c = C.major;
+        else if (/secondary_tertiary/.test(id)) c = C.sec;
+        else if (/path|pedestrian/.test(id)) c = C.path;
+        else if (/aeroway/.test(id)) c = C.minor;
+        p["line-color"] = c;
+        return;
+      }
+      if (l.type === "symbol") {
+        p["text-color"] = /place|label_city|label_town|label_village|label_other/.test(id) ? C.place : /water/.test(id) ? C.wlabel : /poi|airport/.test(id) ? C.poi : C.label;
+        p["text-halo-color"] = C.bg; p["text-halo-width"] = 1.3;
+        if (/shield/.test(id)) l.layout = { ...(l.layout || {}), visibility: "none" };
+      }
+    });
+    return st;
+  }
   const styleCache = {};
   function mapStyle(theme) {
     const name = theme === "light" ? "liberty" : "dark";
-    if (!styleCache[name]) styleCache[name] = fetch(OFM + name).then((r) => { if (!r.ok) throw new Error("Стиль карты недоступен"); return r.json(); })
-      .then((st) => (name === "dark" ? tuneDark(ruLabels(st)) : ruLabels(st))).catch((e) => { delete styleCache[name]; throw e; });
+    if (!styleCache[name]) styleCache[name] = fetch(OFM + "liberty").then((r) => { if (!r.ok) throw new Error("Стиль карты недоступен"); return r.json(); })
+      .then((st) => (name === "dark" ? tuneLib(ruLabels(st)) : ruLabels(st))).catch((e) => { delete styleCache[name]; throw e; });
     return styleCache[name].then((s) => JSON.parse(JSON.stringify(s)));
   }
   function circlePoly(lat, lng, r, n = 72) {
@@ -3751,31 +3843,53 @@ const CFG = window.NEAR_CONFIG || {};
     setTimeout(() => pick.resize(), 80);
     if (has) { const c = { lat: start.lat, lng: start.lng }; if (cr.loc && cr.loc.addr) { $("pickAddr").textContent = cr.loc.addr; pickSetAddr(c, cr.loc.addr, ""); } else { pickSetAddr(c, "", ""); reverseAddr(c.lat, c.lng).then((r) => r && pickSetAddr(c, r.name, r.street)); } }
   }
+  /* v16.9: поиск мест — Photon (ищет по началу слова: "Шымбу" → Шымбулак) + Nominatim как запасной; Алматы и горы вокруг */
+  const PH_BBOX = "76.55,42.95,77.35,43.55";
+  const PH_KIND = { amenity: "Заведение", shop: "Магазин", tourism: "Туризм", leisure: "Отдых", aerialway: "Канатная дорога", highway: "Улица", building: "Здание", place: "Район", landuse: "Место", natural: "Природа", railway: "Станция", office: "Офис" };
+  const kzRu = (t) => (t || "").replace(/ ауданы$/, " район").replace(/ көшесі$/, "").replace(/ даңғылы$/, " проспект");
+  async function geoSearch(q, c) {
+    const lat = (c && c.lat) || 43.238, lng = (c && c.lng) || 76.945, out = [], seen = new Set();
+    const add = (x) => { const k = x.name.toLowerCase() + "|" + x.lat.toFixed(3) + "," + x.lng.toFixed(3); if (seen.has(k)) return; seen.add(k); out.push(x); };
+    const ph = fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lat=${lat}&lon=${lng}&bbox=${PH_BBOX}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const nm = fetch(`${GEO}search?format=jsonv2&q=${encodeURIComponent(q)}&limit=6&accept-language=ru&viewbox=76.55,43.55,77.35,42.95&bounded=1&addressdetails=1`, { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const [a, b] = await Promise.all([ph, nm]);
+    if (!a && !b) throw new Error("geo");
+    ((a && a.features) || []).forEach((f) => {
+      const pr = f.properties || {}, [x, y] = f.geometry.coordinates;
+      const nm2 = pr.name || [pr.street, pr.housenumber].filter(Boolean).join(", "); if (!nm2) return;
+      const street = pr.name && pr.street ? [kzRu(pr.street), pr.housenumber].filter(Boolean).join(", ") : "";
+      add({ name: nm2, sub: [PH_KIND[pr.osm_key] && pr.osm_key !== "highway" ? PH_KIND[pr.osm_key] : "", street, kzRu(pr.district)].filter(Boolean).join(" · "), lat: y, lng: x, big: !!pr.extent && Math.abs(pr.extent[2] - pr.extent[0]) > 0.01 });
+    });
+    (b || []).forEach((x) => {
+      const ad = x.address || {}, nm2 = x.name || [ad.road, ad.house_number].filter(Boolean).join(", ") || x.display_name.split(",")[0];
+      add({ name: nm2, sub: [ad.road && nm2 !== ad.road ? [ad.road, ad.house_number].filter(Boolean).join(", ") : "", ad.suburb || ad.city_district || ""].filter(Boolean).join(" · "), lat: +x.lat, lng: +x.lon, big: x.boundingbox && Math.abs(x.boundingbox[3] - x.boundingbox[2]) > 0.01 });
+    });
+    // сначала то, что начинается с запроса
+    const ql = q.toLowerCase();
+    return out.sort((u, v) => (v.name.toLowerCase().startsWith(ql) ? 1 : 0) - (u.name.toLowerCase().startsWith(ql) ? 1 : 0)).slice(0, 8);
+  }
   // поиск адреса и заведений в Алматы
   let pickQT = null;
   $("pickQ").oninput = () => {
     const q = $("pickQ").value.trim(); $("pickQx").classList.toggle("hidden", !q); clearTimeout(pickQT);
-    if (q.length < 3) { $("pickRes").classList.add("hidden"); return; }
+    if (q.length < 2) { $("pickRes").classList.add("hidden"); return; }
     pickQT = setTimeout(async () => {
       $("pickRes").classList.remove("hidden"); $("pickRes").innerHTML = '<div class="pk-msg">Ищем...</div>';
       try {
-        const r = await fetch(`${GEO}search?format=jsonv2&q=${encodeURIComponent(q)}&limit=6&accept-language=ru&viewbox=76.70,43.45,77.15,43.10&bounded=1&addressdetails=1`, { headers: { Accept: "application/json" } });
-        if (!r.ok) throw new Error();
-        const list = await r.json();
+        const list = await geoSearch(q, pick ? pick.getCenter() : pos);
         if ($("pickQ").value.trim() !== q) return;
-        $("pickRes").innerHTML = list.length ? list.map((x, i) => { const a = x.address || {}, nm = x.name || [a.road, a.house_number].filter(Boolean).join(", ") || x.display_name.split(",")[0];
-          const sub = [a.road && nm !== a.road ? [a.road, a.house_number].filter(Boolean).join(", ") : "", a.suburb || a.city_district || ""].filter(Boolean).join(" · ");
-          return `<button type="button" data-i="${i}"><b>${esc(nm)}</b><span>${esc(sub || "Алматы")}</span></button>`; }).join("") : '<div class="pk-msg">Ничего не нашли. Передвиньте карту к нужному месту</div>';
+        $("pickRes").innerHTML = list.length ? list.map((x, i) => `<button type="button" data-i="${i}"><b>${esc(x.name)}</b><span>${esc(x.sub || "Алматы")}</span></button>`).join("") : '<div class="pk-msg">Ничего не нашли. Попробуйте другое название или передвиньте карту к нужному месту</div>';
         $("pickRes")._list = list;
       } catch (e) { $("pickRes").innerHTML = '<div class="pk-msg">Поиск сейчас недоступен. Выберите место на карте</div>'; }
-    }, 500);
+    }, 350);
   };
+  $("pickQ").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const b = $("pickRes").querySelector("[data-i]"); if (b) b.click(); } });
   $("pickQx").onclick = () => { $("pickQ").value = ""; $("pickQx").classList.add("hidden"); $("pickRes").classList.add("hidden"); };
   $("pickRes").onclick = (e) => {
     const b = e.target.closest("[data-i]"); if (!b || !pick) return;
     const x = ($("pickRes")._list || [])[+b.dataset.i]; if (!x) return;
-    pickName = b.querySelector("b").textContent; $("pickRes").classList.add("hidden"); $("pickQ").blur();
-    pick.jumpTo({ center: [+x.lon, +x.lat], zoom: 17 }); pickMoved();
+    pickName = x.name; $("pickRes").classList.add("hidden"); $("pickQ").blur();
+    pick.jumpTo({ center: [x.lng, x.lat], zoom: x.big ? 15 : 17 }); pickMoved();
   };
   $("pickLoc").onclick = async () => {
     try { const g = await getGeo(true); pickName = ""; if (pick) { pick.jumpTo({ center: [g.lng, g.lat], zoom: 17 }); pickMoved(); } }
