@@ -180,7 +180,8 @@
       if (m.type === "video") return videoSlide(p, m, i);
       if (m.state && m.state !== "approved") return stateSlide(p, m, i);
       if (sh) return `<div class="gs blur-wrap" data-reveal data-i="${i}"><img data-src="${esc(m.thumb || m.url)}" alt="" decoding="async"><div class="shield${m.sensitive ? " sens" : ""}">${sh}<button type="button">${m.sensitive ? "Показать изображение" : "Показать"}</button></div></div>`;
-      return `<div class="gs" data-img data-i="${i}"><img data-src="${esc(m.url)}"${m.thumb && m.thumb !== m.url ? ` data-thumb="${esc(m.thumb)}"` : ""} alt="" decoding="async"></div>`;
+      const fit = m.w && m.h && Math.abs(m.h / m.w - r) / r > 0.03;   // v16.9: фото другого формата — целиком на размытом фоне, без обрезки
+      return `<div class="gs${fit ? " fit" : ""}" data-img data-i="${i}"><i class="gs-bg" style="background-image:url('${esc(m.thumb || m.url)}')"></i><img data-src="${esc(m.url)}"${m.thumb && m.thumb !== m.url ? ` data-thumb="${esc(m.thumb)}"` : ""} alt="" decoding="async"></div>`;
     }).join("");
     return `<div class="gal" data-gal="${p.id}" style="--r:${r.toFixed(3)}"><div class="gal-track">${slides}</div>${metaOverlay(p)}${n > 1 ? `<span class="gal-n">1/${n}</span><div class="gal-dots">${p.media.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}<div class="heart-burst">${IC.heartOn}</div></div>`;
   }
@@ -297,7 +298,7 @@
     const tag = p.is_sos ? `<span class="cat sos" style="--c:#ff4d5e">${CAT_IC.sos}SOS</span>` : `<span class="cat" style="--c:${c.c}">${CAT_IC[p.category] || ""}${catName}</span>`;
     return `<article class="post${closed || expired(p) ? " closed" : ""}${p.is_sos ? " sos" : ""}${CMP_CATS.has(p.category) && !p.is_sos ? " cmpc" : ""}" data-post="${p.id}">
       <header class="post-h"><span class="who-link" data-user="${p.user_id}">${ava(p.author, c.c)}</span>
-        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}<em class="ago">${timeAgo(p.created_at).replace(/\s*назад$/, "")}</em></b><span class="who-sub"><span class="ws-d">${esc(nearestDistrict(p) || "Алматы")}</span>&nbsp;·&nbsp;<button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
+        <div class="who"><b class="who-link" data-user="${p.user_id}" translate="no"><i class="nk">@${esc(p.author.nickname || p.author.name)}</i>${vBadge(p.author)}</b><span class="who-sub"><span class="ws-d">${esc(nearestDistrict(p) || "Алматы")}</span>&nbsp;·&nbsp;<button type="button" class="dist" data-onmap="${p.id}" aria-label="Показать на карте">${fmtDist(D(p))}</button><em class="ago">&nbsp;·&nbsp;${timeAgo(p.created_at).replace(/\s*назад$/, "").replace("только что", "сейчас")}</em>${p.updated_at && new Date(p.updated_at) - new Date(p.created_at) > 60000 ? " · изм." : ""}${statusChip(p)}</span></div>
         ${tag}
         <button class="pmenu" data-pmenu="${p.id}" aria-label="Меню публикации">${IC.more}</button></header>
       <div class="post-body">

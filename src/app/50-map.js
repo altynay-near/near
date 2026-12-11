@@ -57,11 +57,55 @@
     });
     return st;
   }
+  // v16.9: подробная ночная карта на основе OpenFreeMap Liberty — заведения (значки и названия), названия улиц, номера домов
+  function tuneLib(st) {
+    const C = { bg: "#12131c", res: "#161723", land: "#181a27", water: "#13233d", waterLine: "#1b3152", park: "#132a20", bld: "#1d1f2e", bldLine: "#2a2d42",
+      minor: "#2a2e44", path: "#262a3f", sec: "#353a56", major: "#454b6e", motor: "#6a4fa0", casing: "#0c0d14", rail: "#2c2f45", label: "#a3a9c6", poi: "#c7b8f0", place: "#e2e4f3", wlabel: "#5f86bd" };
+    st.layers = st.layers.filter((l) => l.type !== "raster" && l.type !== "fill-extrusion");
+    st.layers.forEach((l) => {
+      const id = l.id, p = (l.paint = l.paint || {});
+      if (l.type === "background") { p["background-color"] = C.bg; return; }
+      if (l.type === "fill") {
+        delete p["fill-pattern"]; p["fill-opacity"] = 1;
+        if (id === "water") p["fill-color"] = C.water;
+        else if (id === "building") { p["fill-color"] = C.bld; p["fill-outline-color"] = C.bldLine; }
+        else if (/grass|wetland/.test(id)) { p["fill-color"] = "#17201f"; p["fill-opacity"] = 0.9; }   // газоны во дворах — едва заметно, чтобы карта не была зеленой
+        else if (/park|wood/.test(id)) { p["fill-color"] = C.park; p["fill-opacity"] = 0.95; }
+        else if (id === "landuse_residential") p["fill-color"] = C.res;
+        else if (/aeroway/.test(id)) p["fill-color"] = C.bld;
+        else if (/road_area/.test(id)) p["fill-color"] = C.path;
+        else p["fill-color"] = C.land;
+        return;
+      }
+      if (l.type === "line") {
+        delete p["line-pattern"];
+        let c = C.minor;
+        if (/casing/.test(id)) c = C.casing;
+        else if (/waterway/.test(id)) c = C.waterLine;
+        else if (/park_outline/.test(id)) c = C.park;
+        else if (/boundary/.test(id)) c = "#3a3d55";
+        else if (/rail|hatching|cablecar/.test(id)) c = C.rail;
+        else if (/motorway/.test(id)) c = C.motor;
+        else if (/trunk_primary/.test(id)) c = C.major;
+        else if (/secondary_tertiary/.test(id)) c = C.sec;
+        else if (/path|pedestrian/.test(id)) c = C.path;
+        else if (/aeroway/.test(id)) c = C.minor;
+        p["line-color"] = c;
+        return;
+      }
+      if (l.type === "symbol") {
+        p["text-color"] = /place|label_city|label_town|label_village|label_other/.test(id) ? C.place : /water/.test(id) ? C.wlabel : /poi|airport/.test(id) ? C.poi : C.label;
+        p["text-halo-color"] = C.bg; p["text-halo-width"] = 1.3;
+        if (/shield/.test(id)) l.layout = { ...(l.layout || {}), visibility: "none" };
+      }
+    });
+    return st;
+  }
   const styleCache = {};
   function mapStyle(theme) {
     const name = theme === "light" ? "liberty" : "dark";
-    if (!styleCache[name]) styleCache[name] = fetch(OFM + name).then((r) => { if (!r.ok) throw new Error("Стиль карты недоступен"); return r.json(); })
-      .then((st) => (name === "dark" ? tuneDark(ruLabels(st)) : ruLabels(st))).catch((e) => { delete styleCache[name]; throw e; });
+    if (!styleCache[name]) styleCache[name] = fetch(OFM + "liberty").then((r) => { if (!r.ok) throw new Error("Стиль карты недоступен"); return r.json(); })
+      .then((st) => (name === "dark" ? tuneLib(ruLabels(st)) : ruLabels(st))).catch((e) => { delete styleCache[name]; throw e; });
     return styleCache[name].then((s) => JSON.parse(JSON.stringify(s)));
   }
   function circlePoly(lat, lng, r, n = 72) {
@@ -611,31 +655,53 @@
     setTimeout(() => pick.resize(), 80);
     if (has) { const c = { lat: start.lat, lng: start.lng }; if (cr.loc && cr.loc.addr) { $("pickAddr").textContent = cr.loc.addr; pickSetAddr(c, cr.loc.addr, ""); } else { pickSetAddr(c, "", ""); reverseAddr(c.lat, c.lng).then((r) => r && pickSetAddr(c, r.name, r.street)); } }
   }
+  /* v16.9: поиск мест — Photon (ищет по началу слова: "Шымбу" → Шымбулак) + Nominatim как запасной; Алматы и горы вокруг */
+  const PH_BBOX = "76.55,42.95,77.35,43.55";
+  const PH_KIND = { amenity: "Заведение", shop: "Магазин", tourism: "Туризм", leisure: "Отдых", aerialway: "Канатная дорога", highway: "Улица", building: "Здание", place: "Район", landuse: "Место", natural: "Природа", railway: "Станция", office: "Офис" };
+  const kzRu = (t) => (t || "").replace(/ ауданы$/, " район").replace(/ көшесі$/, "").replace(/ даңғылы$/, " проспект");
+  async function geoSearch(q, c) {
+    const lat = (c && c.lat) || 43.238, lng = (c && c.lng) || 76.945, out = [], seen = new Set();
+    const add = (x) => { const k = x.name.toLowerCase() + "|" + x.lat.toFixed(3) + "," + x.lng.toFixed(3); if (seen.has(k)) return; seen.add(k); out.push(x); };
+    const ph = fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lat=${lat}&lon=${lng}&bbox=${PH_BBOX}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const nm = fetch(`${GEO}search?format=jsonv2&q=${encodeURIComponent(q)}&limit=6&accept-language=ru&viewbox=76.55,43.55,77.35,42.95&bounded=1&addressdetails=1`, { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const [a, b] = await Promise.all([ph, nm]);
+    if (!a && !b) throw new Error("geo");
+    ((a && a.features) || []).forEach((f) => {
+      const pr = f.properties || {}, [x, y] = f.geometry.coordinates;
+      const nm2 = pr.name || [pr.street, pr.housenumber].filter(Boolean).join(", "); if (!nm2) return;
+      const street = pr.name && pr.street ? [kzRu(pr.street), pr.housenumber].filter(Boolean).join(", ") : "";
+      add({ name: nm2, sub: [PH_KIND[pr.osm_key] && pr.osm_key !== "highway" ? PH_KIND[pr.osm_key] : "", street, kzRu(pr.district)].filter(Boolean).join(" · "), lat: y, lng: x, big: !!pr.extent && Math.abs(pr.extent[2] - pr.extent[0]) > 0.01 });
+    });
+    (b || []).forEach((x) => {
+      const ad = x.address || {}, nm2 = x.name || [ad.road, ad.house_number].filter(Boolean).join(", ") || x.display_name.split(",")[0];
+      add({ name: nm2, sub: [ad.road && nm2 !== ad.road ? [ad.road, ad.house_number].filter(Boolean).join(", ") : "", ad.suburb || ad.city_district || ""].filter(Boolean).join(" · "), lat: +x.lat, lng: +x.lon, big: x.boundingbox && Math.abs(x.boundingbox[3] - x.boundingbox[2]) > 0.01 });
+    });
+    // сначала то, что начинается с запроса
+    const ql = q.toLowerCase();
+    return out.sort((u, v) => (v.name.toLowerCase().startsWith(ql) ? 1 : 0) - (u.name.toLowerCase().startsWith(ql) ? 1 : 0)).slice(0, 8);
+  }
   // поиск адреса и заведений в Алматы
   let pickQT = null;
   $("pickQ").oninput = () => {
     const q = $("pickQ").value.trim(); $("pickQx").classList.toggle("hidden", !q); clearTimeout(pickQT);
-    if (q.length < 3) { $("pickRes").classList.add("hidden"); return; }
+    if (q.length < 2) { $("pickRes").classList.add("hidden"); return; }
     pickQT = setTimeout(async () => {
       $("pickRes").classList.remove("hidden"); $("pickRes").innerHTML = '<div class="pk-msg">Ищем...</div>';
       try {
-        const r = await fetch(`${GEO}search?format=jsonv2&q=${encodeURIComponent(q)}&limit=6&accept-language=ru&viewbox=76.70,43.45,77.15,43.10&bounded=1&addressdetails=1`, { headers: { Accept: "application/json" } });
-        if (!r.ok) throw new Error();
-        const list = await r.json();
+        const list = await geoSearch(q, pick ? pick.getCenter() : pos);
         if ($("pickQ").value.trim() !== q) return;
-        $("pickRes").innerHTML = list.length ? list.map((x, i) => { const a = x.address || {}, nm = x.name || [a.road, a.house_number].filter(Boolean).join(", ") || x.display_name.split(",")[0];
-          const sub = [a.road && nm !== a.road ? [a.road, a.house_number].filter(Boolean).join(", ") : "", a.suburb || a.city_district || ""].filter(Boolean).join(" · ");
-          return `<button type="button" data-i="${i}"><b>${esc(nm)}</b><span>${esc(sub || "Алматы")}</span></button>`; }).join("") : '<div class="pk-msg">Ничего не нашли. Передвиньте карту к нужному месту</div>';
+        $("pickRes").innerHTML = list.length ? list.map((x, i) => `<button type="button" data-i="${i}"><b>${esc(x.name)}</b><span>${esc(x.sub || "Алматы")}</span></button>`).join("") : '<div class="pk-msg">Ничего не нашли. Попробуйте другое название или передвиньте карту к нужному месту</div>';
         $("pickRes")._list = list;
       } catch (e) { $("pickRes").innerHTML = '<div class="pk-msg">Поиск сейчас недоступен. Выберите место на карте</div>'; }
-    }, 500);
+    }, 350);
   };
+  $("pickQ").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const b = $("pickRes").querySelector("[data-i]"); if (b) b.click(); } });
   $("pickQx").onclick = () => { $("pickQ").value = ""; $("pickQx").classList.add("hidden"); $("pickRes").classList.add("hidden"); };
   $("pickRes").onclick = (e) => {
     const b = e.target.closest("[data-i]"); if (!b || !pick) return;
     const x = ($("pickRes")._list || [])[+b.dataset.i]; if (!x) return;
-    pickName = b.querySelector("b").textContent; $("pickRes").classList.add("hidden"); $("pickQ").blur();
-    pick.jumpTo({ center: [+x.lon, +x.lat], zoom: 17 }); pickMoved();
+    pickName = x.name; $("pickRes").classList.add("hidden"); $("pickQ").blur();
+    pick.jumpTo({ center: [x.lng, x.lat], zoom: x.big ? 15 : 17 }); pickMoved();
   };
   $("pickLoc").onclick = async () => {
     try { const g = await getGeo(true); pickName = ""; if (pick) { pick.jumpTo({ center: [g.lng, g.lat], zoom: 17 }); pickMoved(); } }

@@ -21,7 +21,7 @@
      экран публикации: заголовок, описание, параметры, место, медиа, действия, комментарии
      ===================================================== */
   const PD_IC = { pin: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>', chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>', share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>', send: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>', edit: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>', undo: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>', cmt: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' };
-  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место события", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район обсуждения" };
+  const LOC_LBL = { incident: "Место происшествия", event: "Место проведения", deal: "Где действует акция", meetup: "Место события", lost: "Место пропажи", found: "Место находки", ad: "Место", talk: "Район" };
   let pdComments = [], pdReply = null;
   function renderDetail(p) {
     const c = CATS[p.category] || CATS.talk, col = p.is_sos ? "#ff3b5c" : c.c, mine = user && user.id === p.user_id;
@@ -30,7 +30,7 @@
     const status = cfg.st ? `<span class="pc-st${st.done ? " done" : ""}">${cfg.st[st.done ? 1 : 0]}</span>` : st.done ? `<span class="pc-st done">${cfg.done(st)}</span>` : "";
     const hiddenNote = p.status === "hidden" ? `<div class="warn-banner red" style="margin:0 0 12px">Публикация скрыта и ждет проверки модератора. Ее видите только вы${user && user.is_mod ? " и модераторы" : ""}.${mine ? '<div class="wb-acts"><button id="pdAppeal">Обжаловать</button></div>' : ""}</div>` : "";
     const place = t.kv["место"] || t.kv["где"];
-    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"} · ${fmtDist(D(p))} от вас</span></span></button><button type="button" class="pc-2gis pd-route" data-route="${p.id}" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`;
+    const locRow = `<button type="button" class="pd-loc" data-onmap="${p.id}"><span class="pd-ic" style="color:${col}">${PD_IC.pin}</span><span class="pd-lt"><b>${place ? esc(place) : dn ? esc(dn) + " район" : "Алматы"}</b><span>${LOC_LBL[p.category] || "Место"}${mine ? "" : " · " + fmtDist(D(p)) + " от вас"}</span></span></button><button type="button" class="pc-2gis pd-route" data-route="${p.id}" aria-label="Маршрут в 2ГИС"><span class="r2-logo sm">2ГИС</span>Маршрут</button>`;
     const info = p.category === "talk" ? "" : pcInfo(p, t, st, col);   // у обсуждения счетчики уже есть в строке действий
     // главное действие: встреча — вступить/чат/управлять; потеряно, найдено, обсуждение — написать в комментарии
     let main = "";
@@ -408,6 +408,7 @@
 
   /* ---------- открыть форму ---------- */
   function openCreate({ type, edit } = {}) {
+    if (upJob && !edit) { if (upJob.err) { go("v-create"); return; } toast("Подождите, предыдущая публикация еще загружается"); return; }
     cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url));
     cr.files = []; cr.fmt = "orig"; cr.fsel = 0; cr.edit = edit || null; $("crProg").textContent = "";
     if (cr.key && cr.started && !edit) api.abandonDraft && api.abandonDraft(cr.key).catch(() => {});
@@ -509,29 +510,42 @@
   }
   function applyFmt() {
     const R = postRatio();
-    cr.files.forEach((f) => { if (!isImgFile(f)) return; const c = (f._edit && f._edit.crop) || {}; f._edit = { ...(f._edit || {}), aspect: cr.fmt || "orig", crop: { r: +R.toFixed(4), fx: c.fx == null ? 0.5 : c.fx, fy: c.fy == null ? 0.5 : c.fy } }; });
+    const fm = cr.fmt || "orig";
+    // v16.9: "Оригинал" никогда не обрезает фото — в ленте оно показывается целиком (вытянутое — на размытом фоне)
+    cr.files.forEach((f) => { if (!isImgFile(f)) return; const c = (f._edit && f._edit.crop) || f._fc || {}; if (f._edit && f._edit.crop) f._fc = f._edit.crop; f._edit = { ...(f._edit || {}), aspect: fm, crop: fm === "orig" ? null : { r: +R.toFixed(4), fx: c.fx == null ? 0.5 : c.fx, fy: c.fy == null ? 0.5 : c.fy } }; });
   }
   function renderFmt() {
     const box = $("crFmt"), imgs = cr.files.map((f, i) => [f, i]).filter(([f]) => isImgFile(f));
     if (!imgs.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
     if (!imgs.some(([, i]) => i === cr.fsel)) cr.fsel = imgs[0][1];
-    const f = cr.files[cr.fsel], R = postRatio(), c = f._edit.crop, fm = cr.fmt || "orig";
-    const tall = fm === "orig" && f === cr.files[0] && f._iw && (f._ih / f._iw > 1.25 || f._ih / f._iw < 0.5625);
+    const f = cr.files[cr.fsel], R = postRatio(), fm = cr.fmt || "orig", orig = fm === "orig" && !(cr.edit && (cr.edit.media || []).length), c = (f._edit && f._edit.crop) || { fx: 0.5, fy: 0.5 };
+    const fr = f._iw ? f._ih / f._iw : R, fits = Math.abs(fr - R) / R < 0.03;
     box.classList.remove("hidden");
     box.innerHTML = `<div class="crf-h"><b>Как будет в ленте</b><div class="crf-seg${cr.edit && (cr.edit.media || []).length ? " hidden" : ""}" role="radiogroup" aria-label="Формат фото">${FMTS.map(([k, t]) => `<button type="button" role="radio" aria-checked="${k === fm}" class="${k === fm ? "on" : ""}" data-fmt="${k}">${t}</button>`).join("")}</div></div>
-      <div class="crf-box" id="crfBox" style="aspect-ratio:1/${R.toFixed(4)}"><img src="${f._url}" alt="" draggable="false" style="object-position:${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%"><i class="crf-grid"></i></div>
-      <small class="crf-note">${tall ? "Фото слишком вытянутое: в ленте оно покажется в формате " + (f._ih / f._iw > 1.25 ? "4:5" : "16:9") + ". " : ""}Перетащите фото, чтобы выбрать кадр${imgs.length > 1 ? ` · фото ${imgs.findIndex(([, i]) => i === cr.fsel) + 1} из ${imgs.length}, нажмите на миниатюру, чтобы выбрать другое` : ""}</small>`;
+      <div class="crf-box${orig ? " fit" : ""}" id="crfBox" style="aspect-ratio:1/${R.toFixed(4)}">${orig && !fits ? `<i class="gs-bg" style="background-image:url('${f._url}')"></i>` : ""}<img src="${f._url}" alt="" draggable="false" style="object-position:${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%">${orig ? "" : '<i class="crf-grid"></i><button type="button" class="crf-hint">Нажмите, чтобы сдвинуть кадр</button>'}</div>
+      <small class="crf-note">${orig ? (fits ? "Фото выйдет целиком, без обрезки" : "Фото выйдет целиком, по краям будет размытый фон. Чтобы заполнить кадр, выберите " + (fr > 1.25 ? "4:5" : "1:1")) : "Нажмите на фото и перетащите, чтобы выбрать кадр"}${imgs.length > 1 ? ` · фото ${imgs.findIndex(([, i]) => i === cr.fsel) + 1} из ${imgs.length}, нажмите на миниатюру, чтобы выбрать другое` : ""}</small>`;
     const b = $("crfBox"), img = b.querySelector("img");
-    let s0 = null;
-    b.onpointerdown = (e) => { if (!f._iw) return; b.setPointerCapture(e.pointerId); s0 = { x: e.clientX, y: e.clientY, fx: c.fx, fy: c.fy }; b.classList.add("drag"); };
+    // v16.9: кадр двигается только после нажатия на фото — при прокрутке формы фото случайно не сдвигается
+    let s0 = null, act = false;
+    const setAct = (v) => { act = v; b.classList.toggle("act", v); const h = b.querySelector(".crf-hint"); if (h) h.textContent = v ? "Готово" : "Нажмите, чтобы сдвинуть кадр"; if (!v) queueDraft(); };
+    const offAct = (e) => { if (!document.body.contains(b)) return document.removeEventListener("pointerdown", offAct, true); if (act && !b.contains(e.target)) setAct(false); };
+    document.addEventListener("pointerdown", offAct, true);
+    b.onpointerdown = (e) => {
+      if (!f._iw || orig) return;
+      if (e.target.closest(".crf-hint")) { e.stopPropagation(); if (act) { setAct(false); s0 = null; return; } }
+      if (!act) { s0 = { tap: true, x: e.clientX, y: e.clientY }; return; }
+      b.setPointerCapture(e.pointerId); s0 = { x: e.clientX, y: e.clientY, fx: c.fx, fy: c.fy }; b.classList.add("drag");
+    };
     b.onpointermove = (e) => {
       if (!s0) return;
+      if (s0.tap) { if (Math.abs(e.clientX - s0.x) + Math.abs(e.clientY - s0.y) > 8) s0 = null; return; }   // это прокрутка, а не нажатие
       const W = b.clientWidth, H = b.clientHeight, k = Math.max(W / f._iw, H / f._ih), ox = f._iw * k - W, oy = f._ih * k - H;
       if (ox > 1) c.fx = Math.min(1, Math.max(0, s0.fx - (e.clientX - s0.x) / ox));
       if (oy > 1) c.fy = Math.min(1, Math.max(0, s0.fy - (e.clientY - s0.y) / oy));
       img.style.objectPosition = `${(c.fx * 100).toFixed(1)}% ${(c.fy * 100).toFixed(1)}%`;
     };
-    b.onpointerup = b.onpointercancel = () => { if (s0) { s0 = null; b.classList.remove("drag"); queueDraft(); } };
+    b.onpointerup = (e) => { if (!s0) return; const tap = s0.tap; s0 = null; b.classList.remove("drag"); if (tap && e.type === "pointerup") setAct(true); };
+    b.onpointercancel = () => { s0 = null; b.classList.remove("drag"); };
     qa("[data-fmt]", box).forEach((x) => (x.onclick = () => { cr.fmt = x.dataset.fmt; applyFmt(); renderFmt(); }));
   }
   $("mediaRow").addEventListener("click", (e) => {
@@ -642,6 +656,51 @@
     if ((t === "found" || t === "lost") && /(?:\d[ -]?){12,19}/.test(tx)) bad("text", "Похоже на номер документа, ИИН или карты. Уберите его — владелец назовет данные сам");
     return errs;
   }
+
+  /* ---------- v16.9: фоновая загрузка публикации (карточка сверху ленты) ---------- */
+  let upJob = null;
+  function upDraw(st, msg, frac) {
+    const el = $("upCard"); if (!el || !upJob) return;
+    el.classList.remove("hidden", "done", "err", "gone"); if (st !== "run") el.classList.add(st);
+    const th = upJob.thumb ? `<span class="up-th" style="background-image:url('${upJob.thumb}')"></span>` : `<span class="up-th ic" style="--c:${upJob.col}">${CAT_IC[upJob.args.category] || ""}</span>`;
+    const head = st === "done" ? "✓ Опубликовано" : st === "err" ? "Не удалось опубликовать" : "Публикуем...";
+    const sub = st === "err" ? esc(msg || "") : esc(upJob.title.slice(0, 60));
+    el.innerHTML = `<div class="up-in">${th}<div class="up-t"><b>${head}</b><small>${sub}</small></div>${st === "err" ? '<div class="up-acts"><button type="button" data-up="edit">Изменить</button><button type="button" class="pri" data-up="retry">Повторить</button></div>' : ""}</div>${st === "err" ? "" : `<div class="up-bar${frac == null && st === "run" ? " ind" : ""}"><i style="width:${st === "done" ? 100 : Math.round(Math.min(1, frac || 0) * 100)}%"></i></div>`}`;
+  }
+  $("upCard").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-up]"); if (!b || !upJob) return;
+    if (b.dataset.up === "retry") runUpload();
+    else { hist = ["v-feed"]; go("v-create"); }
+  });
+  async function runUpload() {
+    const job = upJob; if (!job) return;
+    job.err = false; cr.busy = true; cr.started = true; upDraw("run", "", 0.02);
+    try {
+      const p = await api.createPost(job.args, (m, frac) => upDraw("run", m, frac));
+      cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
+      const privPlace = job.privPlace;
+      if (privPlace && p.event && p.event.chat_id) {
+        const txt = "📍 Точное место события: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
+        api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
+      }
+      job.args.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); if (cr.files === job.args.files || cr.files.every((f) => job.args.files.includes(f))) cr.files = [];
+      $("crProg").textContent = ""; $("crText").value = ""; $("crName").value = ""; $("crPlace").value = ""; cr.v = {}; cr.open = {}; cr.loc = null; clearDraft();
+      Obs.track("post_created", { category: p.category, count: p.media.length }); usefulAction("post");
+      const waits = p.status === "draft" || p.media.some((m) => m.state && m.state !== "approved");
+      upDraw("done");
+      if (waits) toast("⏳ Отправлено. Видео обрабатывается и проверяется — опубликуем, когда все файлы пройдут проверку");
+      wide = null; feedDirty = true;
+      if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
+      if (mapReady) loadMapPosts(true);
+      upJob = null;
+      await loadFeed();
+      const el = document.querySelector(`#posts .post[data-post="${p.id}"]`); if (el) { el.classList.add("just"); setTimeout(() => el.classList.remove("just"), 2200); }
+      setTimeout(() => { const c = $("upCard"); if (!c || upJob) return; c.classList.add("gone"); setTimeout(() => { if (!upJob) c.classList.add("hidden"); }, 260); }, 900);
+    } catch (e) {
+      if (gateError(e)) { upJob = null; $("upCard").classList.add("hidden"); hist = ["v-feed"]; go("v-create"); return; }
+      job.err = true; saveDraft(); upDraw("err", e.message || "Нет соединения");
+    } finally { cr.busy = false; }
+  }
   /* ---------- публикация ---------- */
   $("pubBtn").onclick = async () => {
     if (cr.busy) return; // повторное нажатие во время отправки
@@ -674,24 +733,12 @@
       }
       const { lat, lng } = cr.loc, exact = t === "meetup" ? cr.priv === "all" : !$("crFuzzy").classList.contains("on");
       const privPlace = t === "meetup" && cr.priv === "members" ? { lat, lng, name: $("crPlace").value.trim(), addr: cr.loc.addr || "" } : null;
-      cr.started = true;
-      const p = await api.createPost({ category: t, text, lat, lng, files: cr.files, edits: cr.files.map((f) => f._edit || {}), event, exact, clientKey: cr.key, validUntil, jobKind }, prog);
-      cache.set(p.id, p); cr.started = false; cr.key = N.rid() + N.rid();
-      // точное место встречи — первым сообщением в чат участников (его видят только участники)
-      if (privPlace && p.event && p.event.chat_id) {
-        const txt = "📍 Точное место события: " + [...new Set([privPlace.name, privPlace.addr].filter(Boolean))].join(", ") + (privPlace.name || privPlace.addr ? "\n" : "") + `https://2gis.kz/almaty/geo/${privPlace.lng.toFixed(6)}%2C${privPlace.lat.toFixed(6)}`;
-        api.chatSend(p.event.chat_id, txt, N.rid() + N.rid()).catch(() => toast("Не удалось отправить точное место в чат. Напишите его участникам сами"));
-      }
-      cr.files.forEach((f) => f._url && URL.revokeObjectURL(f._url)); cr.files = [];
-      $("crProg").textContent = ""; $("crText").value = ""; $("crName").value = ""; $("crPlace").value = ""; cr.v = {}; cr.open = {}; cr.loc = null; clearDraft();
-      Obs.track("post_created", { category: p.category, count: p.media.length }); usefulAction("post");
-      const waits = p.status === "draft" || p.media.some((m) => m.state && m.state !== "approved");
-      toast(waits ? "⏳ Отправлено. Видео обрабатывается и проверяется — опубликуем, когда все файлы пройдут проверку" : "✓ Опубликовано");
-      feedCat = "all"; renderModeBar(); wide = null; feedDirty = true;
-      if (N.dist(pos, p) > R) setRadius(Math.min(10000, Math.max(R, Math.ceil(N.dist(pos, p) / 1000) * 1000)));
-      if (mapReady) loadMapPosts(true);
-      // после публикации открываем саму публикацию
-      cr.justPosted = p.id; hist = ["v-feed"]; openPost(p.id); loadFeed();
+      // v16.9: как в Instagram — сразу в ленту, загрузка идет карточкой сверху ленты
+      const files = cr.files.slice(), f0 = files.find(isImgFile);
+      upJob = { args: { category: t, text, lat, lng, files, edits: files.map((f) => f._edit || {}), event, exact, clientKey: cr.key, validUntil, jobKind }, privPlace, thumb: f0 ? f0._url : null, col: (CATS[t] || CATS.talk).c, title: pcParse({ text, category: t }).title || "" };
+      feedCat = "all"; renderModeBar(); hist = ["v-feed"]; go("v-feed", false); const fv = $("v-feed"); if (fv) fv.scrollTo({ top: 0 });
+      btn.disabled = false; runUpload();
+      return;
     } catch (e) { if (gateError(e)) { $("crProg").textContent = ""; return; } crError(e.message + (cr.started ? " · Нажмите кнопку еще раз — загрузка продолжится без дублей. Введенные данные сохранены" : "")); $("crProg").textContent = ""; saveDraft(); }
     finally { btn.disabled = false; cr.busy = false; }
   };

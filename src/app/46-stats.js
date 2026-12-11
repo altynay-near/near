@@ -119,8 +119,8 @@
     const pc = (v) => (sum ? Math.round(((v || 0) / sum) * 100) : 0);
     // вовлеченность: (лайки + комментарии + отправки + сохранения) / просмотры за тот же период
     const acts = (d.likes || 0) + (d.comments || 0) + (d.shares || 0) + (d.saves || 0);
-    const er = d.views ? ((acts / d.views) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : "0%";
-    const job = d.category === "job", meet = d.joins != null;
+    const er = d.views ? ((acts / d.views) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : acts ? "—" : "0%";
+    const job = d.category === "job", meet = d.joins != null && (d.category === "meetup" || d.category === "event");
     const mini = (ic, col, v, lab) => `<div class="ss-m" style="--c:${col}"><span class="st-ic">${ST_IC[ic]}</span><b>${nfmt(v)}</b><small>${lab}</small></div>`;
     const big = (ic, col, v, lab) => `<div class="ss-b" style="--c:${col}"><span class="st-ic">${ST_IC[ic]}</span><b>${v}</b><small>${lab}</small></div>`;
     const pk = (d.series || []).reduce((a, x) => (x.views > a.views ? x : a), { views: 0 });
