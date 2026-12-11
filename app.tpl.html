@@ -245,6 +245,7 @@
       <div class="cr-fld"><textarea id="crText" maxlength="1000" aria-label="Описание"></textarea><div class="ferr" data-ferr="text"></div></div>
       <!-- 3. медиа -->
       <div class="media-row empty" id="mediaRow"></div>
+      <div class="crf hidden" id="crFmt"></div>
       <div class="cr-tools" id="crMediaBlock">
         <button type="button" class="cr-tool" id="addGallery" aria-label="Фото из галереи"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg></button>
         <button type="button" class="cr-tool" id="addCamera" aria-label="Снять фото"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
@@ -406,8 +407,10 @@
 
   <!-- NOTIFICATIONS -->
   <div class="view" id="sv-notif">
-    <div class="sub-h"><button class="back" data-back aria-label="Назад">‹</button><div><b>Уведомления</b><small id="nfSub"></small></div></div>
+    <div class="sub-h nf-h"><button class="back" data-back aria-label="Назад">‹</button><div><b>Уведомления</b><small id="nfSub"></small></div><button type="button" class="nf-all" id="nfAll" hidden>Прочитать все</button></div>
+    <div class="nf-filters" role="group" aria-label="Фильтр уведомлений"><button type="button" data-nff="all" class="on" aria-pressed="true">Все</button><button type="button" data-nff="cmt" aria-pressed="false">Комментарии</button><button type="button" data-nff="like" aria-pressed="false">Оценки</button><button type="button" data-nff="meet" aria-pressed="false">Встречи</button></div>
     <div id="nfList"></div>
+    <div class="nf-undo" id="nfUndo" role="status"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>Уведомление удалено</span><button type="button" id="nfUndoBtn">Отменить</button><i class="nf-undo-bar"></i></div>
   </div>
 
 
