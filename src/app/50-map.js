@@ -670,6 +670,8 @@
       const pr = f.properties || {}, [x, y] = f.geometry.coordinates;
       const nm2 = pr.name || [pr.street, pr.housenumber].filter(Boolean).join(", "); if (!nm2) return;
       const street = pr.name && pr.street ? [kzRu(pr.street), pr.housenumber].filter(Boolean).join(", ") : "";
+      if (pr.city && !/Алматы|Almaty/i.test(pr.city) && pr.osm_key === "highway") return;   // улицы других городов (Каскелен и т. п.) не показываем
+      if (pr.osm_key === "highway") { const k = "st|" + nm2.toLowerCase() + "|" + (pr.district || ""); if (seen.has(k)) return; seen.add(k); }   // одна улица — одна строка, а не каждый ее отрезок
       add({ name: nm2, sub: [PH_KIND[pr.osm_key] && pr.osm_key !== "highway" ? PH_KIND[pr.osm_key] : "", street, kzRu(pr.district)].filter(Boolean).join(" · "), lat: y, lng: x, big: !!pr.extent && Math.abs(pr.extent[2] - pr.extent[0]) > 0.01 });
     });
     (b || []).forEach((x) => {
