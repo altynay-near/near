@@ -395,6 +395,33 @@
         return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
       } catch (e) { return "plain:" + s; }
     }
+    const LIVE_DEMO = [
+      { id: "shymbulak", name: "Шымбулак", lat: 43.1283, lng: 77.0807, radius_m: 2500, emoji: "🏔", official_url: "https://t.me/shymbulakmountainresort", official_label: "Официальный канал курорта", safety_note: "Закрытие трасс, дорог и лавинная опасность — только по официальным данным курорта и МЧС. Статусы посетителей их не заменяют.",
+        metrics: [{ key: "lift", label: "Очередь на подъемник", icon: "lift", ttl_min: 30, options: ["Нет очереди", "До 15 мин", "15–30 мин", "Больше 30 мин"] }, { key: "parking", label: "Парковка", icon: "parking", ttl_min: 30, options: ["Много мест", "Мало мест", "Нет мест"] }, { key: "crowd", label: "Людей", icon: "crowd", ttl_min: 60, options: ["Мало", "Умеренно", "Много"] }, { key: "visibility", label: "Видимость", icon: "eye", ttl_min: 30, options: ["Хорошая", "Средняя", "Плохая"] }] },
+      { id: "medeu", name: "Медеу", lat: 43.1573, lng: 77.059, radius_m: 1500, emoji: "⛸", official_url: "https://medeu.kz", official_label: "Официальный сайт катка: сеансы и цены", safety_note: "Расписание сеансов и закрытия — по данным катка. Статусы посетителей их не заменяют.",
+        metrics: [{ key: "queue", label: "Очередь в кассу", icon: "queue", ttl_min: 30, options: ["Нет очереди", "До 15 мин", "15–30 мин", "Больше 30 мин"] }, { key: "crowd", label: "Людей на льду", icon: "crowd", ttl_min: 60, options: ["Мало", "Умеренно", "Много"] }, { key: "ice", label: "Лед", icon: "ice", ttl_min: 120, options: ["Хороший", "Средний", "Плохой"] }, { key: "parking", label: "Парковка", icon: "parking", ttl_min: 30, options: ["Много мест", "Мало мест", "Нет мест"] }] }
+    ];
+    const liveDemoState = (id) => {
+      const pl = LIVE_DEMO.find((x) => x.id === id); if (!pl) return null;
+      if (!db.liveReports) {   // пара примерных отметок, чтобы демо не было пустым
+        const t = Date.now(); db.liveReports = [{ u: "u-erlan", p: "shymbulak", m: "lift", v: "15–30 мин", t: t - 12 * 60000, s: true }, { u: "u-timur", p: "shymbulak", m: "lift", v: "15–30 мин", t: t - 7 * 60000, s: true }, { u: "u-erlan", p: "shymbulak", m: "parking", v: "Мало мест", t: t - 12 * 60000, s: true }, { u: "u-aida", p: "shymbulak", m: "visibility", v: "Хорошая", t: t - 3 * 3600000, s: true }, { u: "u-aida", p: "medeu", m: "ice", v: "Хороший", t: t - 40 * 60000, s: true }];
+      }
+      const u = me(), now = Date.now();
+      return { ...pl, now: new Date().toISOString(), subscribed: !!(u && (db.liveSubs || []).some((x) => x.u === u.id && x.p === id && x.until > now)), metrics: pl.metrics.map((m) => {
+        const all = db.liveReports.filter((r) => r.p === id && r.m === m.key).sort((a, b) => b.t - a.t), fresh = new Map();
+        all.forEach((r) => { if (now - r.t < m.ttl_min * 60000 && !fresh.has(r.u)) fresh.set(r.u, r); });
+        const cnt = {}; fresh.forEach((r) => { const c = (cnt[r.v] = cnt[r.v] || { n: 0, at: 0, os: false }); c.n++; c.at = Math.max(c.at, r.t); c.os = c.os || r.s; });
+        const ranked = Object.entries(cnt).sort((a, b) => b[1].n - a[1].n || b[1].at - a[1].at), top = ranked[0], alt = ranked[1], last = all[0], mine = u && fresh.get(u.id);
+        const since = Math.max(now - 3600000, top ? top[1].at : 0), rq = (db.liveRequests || []).filter((r) => r.p === id && r.m === m.key && r.t > since);
+        const myReq = u ? (db.liveRequests || []).filter((r) => r.u === u.id && r.p === id && r.m === m.key && now - r.t < 3 * 3600000).sort((a, b) => b.t - a.t)[0] : null;
+        const flags = new Set((db.liveFlags || []).filter((f) => f.p === id && f.m === m.key && f.t > (top ? top[1].at : now)).map((f) => f.u)).size;
+        return { ...m, value: top ? top[0] : last ? last.v : null, voters: top ? top[1].n : 0, total: [...fresh.values()].length, on_site: top ? top[1].os : false,
+          alt: alt ? alt[0] : null, alt_n: alt ? alt[1].n : 0, at: top ? new Date(top[1].at).toISOString() : last ? new Date(last.t).toISOString() : null,
+          state: !top ? (last ? "stale" : "none") : alt && alt[1].n >= top[1].n ? "mixed" : top[1].n >= 2 ? "confirmed" : "single",
+          mine: mine ? mine.v : null, mine_at: mine ? new Date(mine.t).toISOString() : null, requests: new Set(rq.map((r) => r.u)).size, flags,
+          my_request_at: myReq ? new Date(myReq.t).toISOString() : null, my_request_answered: !!(myReq && all.some((r) => r.u !== u.id && r.t > myReq.t)) };
+      }) };
+    };
     const me = () => db.users.find((u) => u.id === db.session) || null;
     const curSess = () => db.sessions.find((x) => x.id === db.sid) || null;
     const banOf = (uid) => db.bans.filter((b) => b.user_id === uid && b.status === "active" && (b.scope || "global") === "global" && b.kind !== "warning" && (!b.expires_at || b.expires_at > nowISO()))
@@ -837,6 +864,24 @@
       async recHide(id, on = true) { const u = need(); db.recHidden = (db.recHidden || []).filter((x) => !(x.u === u.id && x.p === id)); if (on) db.recHidden.push({ u: u.id, p: id }); save(); return !!on; },
       async recHiddenList() { const u = me(); return u ? (db.recHidden || []).filter((x) => x.u === u.id).map((x) => x.p) : []; },
       async recUnhideAll() { const u = need(); const n = (db.recHidden || []).filter((x) => x.u === u.id).length; db.recHidden = (db.recHidden || []).filter((x) => x.u !== u.id); save(); return n; },
+      // v16.10: NEAR Live — живые статусы мест (демо: хранится на устройстве)
+      async livePlacesList() { return LIVE_DEMO.map((pl) => liveDemoState(pl.id)); },
+      async liveState(id) { return liveDemoState(id); },
+      async liveReport(id, metric, value, onSite) {
+        const u = need(), pl = LIVE_DEMO.find((x) => x.id === id); if (!pl) throw new Error("Место не найдено");
+        const m = pl.metrics.find((x) => x.key === metric); if (!m || !m.options.includes(value)) throw new Error("Такого варианта нет");
+        db.liveReports = db.liveReports || []; const now = Date.now();
+        const prev = db.liveReports.find((r) => r.u === u.id && r.p === id && r.m === metric && now - r.t < 300000);
+        if (prev) { prev.v = value; prev.t = now; prev.s = !!onSite; } else db.liveReports.push({ u: u.id, p: id, m: metric, v: value, t: now, s: !!onSite });
+        save(); return liveDemoState(id);
+      },
+      async liveSubscribe(id, on) { const u = need(); db.liveSubs = (db.liveSubs || []).filter((x) => !(x.u === u.id && x.p === id)); if (on) db.liveSubs.push({ u: u.id, p: id, until: Date.now() + 6 * 3600000 }); save(); return liveDemoState(id); },
+      async liveFlag(id, metric) { const u = need(), now = Date.now(); db.liveFlags = db.liveFlags || []; if (!db.liveFlags.some((f) => f.u === u.id && f.p === id && f.m === metric && now - f.t < 1800000)) db.liveFlags.push({ u: u.id, p: id, m: metric, t: now }); save(); return liveDemoState(id); },
+      async liveRequest(id, metrics) {
+        const u = need(), now = Date.now(); db.liveRequests = db.liveRequests || [];
+        (metrics || []).forEach((k) => { if (!db.liveRequests.some((r) => r.u === u.id && r.p === id && r.m === k && now - r.t < 1800000)) db.liveRequests.push({ u: u.id, p: id, m: k, t: now }); });
+        save(); return liveDemoState(id);
+      },
       async postInsights(id, days) {
         const u = need(), p = db.posts.find((x) => x.id === id); if (!p) throw new Error("Публикация не найдена");
         if (p.user_id !== u.id) throw new Error("Статистика доступна только автору");
@@ -1646,6 +1691,13 @@
       async recHide(id, on = true) { const { data, error } = await sb.rpc("rec_hide", { p_post: id, p_on: !!on }); if (error) fail(error); return data; },
       async recHiddenList() { if (!session) return []; const { data, error } = await sb.rpc("rec_hidden_list"); if (error) return []; return data || []; },
       async recUnhideAll() { const { data, error } = await sb.rpc("rec_unhide_all"); if (error) fail(error); return data; },
+      // v16.10: NEAR Live — живые статусы мест
+      async livePlacesList() { const { data, error } = await sb.rpc("live_places_list"); if (error) fail(error); return data || []; },
+      async liveState(id) { const { data, error } = await sb.rpc("live_state", { p_place: id }); if (error) fail(error); return data; },
+      async liveSubscribe(id, on) { need(); const { data, error } = await sb.rpc("live_subscribe", { p_place: id, p_on: !!on }); if (error) fail(error); return data; },
+      async liveFlag(id, metric) { need(); const { data, error } = await sb.rpc("live_flag", { p_place: id, p_metric: metric }); if (error) fail(error); return data; },
+      async liveRequest(id, metrics) { need(); const { data, error } = await sb.rpc("live_request", { p_place: id, p_metrics: metrics }); if (error) fail(error); return data; },
+      async liveReport(id, metric, value, onSite) { need(); const { data, error } = await sb.rpc("live_report", { p_place: id, p_metric: metric, p_value: value, p_on_site: !!onSite }); if (error) fail(error); return data; },
       async postSeen(items, opt) {
         if (!items || !items.length) return 0;
         let vid = null; try { vid = localStorage.getItem("near_vid"); if (!vid) { vid = crypto.randomUUID(); localStorage.setItem("near_vid", vid); } } catch (e) {}
