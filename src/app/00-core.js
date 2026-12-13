@@ -1,5 +1,5 @@
 const CFG = window.NEAR_CONFIG || {};
-  const APP_VERSION = "16.9.2";
+  const APP_VERSION = "16.10";
   const N = window.NEAR;
   const CATS = N.CATS, CITY = N.CITY;
   let api = null, user = null;
@@ -340,6 +340,7 @@ const CFG = window.NEAR_CONFIG || {};
     if ((m = h.match(/post=([\w-]+)/))) openPost(m[1]);
     else if ((m = h.match(/user=([\w-]+)/))) openUser(m[1]);
     else if ((m = h.match(/conv=([\w-]+)/))) { if (user) openConv(m[1]); }
+    else if ((m = h.match(/live=([\w-]+)/))) NLive.open(m[1]);
     else if (/notif/.test(h)) go("sv-notif");
   }
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {

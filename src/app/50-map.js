@@ -171,6 +171,7 @@
     meMarker = new maplibregl.Marker({ element: me }).setLngLat([pos.lng, pos.lat]).addTo(map);
     mapReady = true; geoBanner();
     await new Promise((r) => (map.loaded() ? r() : map.once("load", r)));
+    NLive.refresh(map);   // v16.10: метки NEAR Live
     await loadMapPosts(true);
     if (pendingFocus) focusPost(pendingFocus);
   }

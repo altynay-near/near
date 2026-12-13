@@ -198,9 +198,9 @@
     follow: ["green", "user", "user"], friend_accept: ["green", "user", "user"],
     post_hidden: ["red", "shield", "mod"], media: ["red", "shield", "mod"], appeal: ["red", "shield", "mod"], sos_closed: ["green", "check", "post"],
     stats_popular: ["violet", "trend", "stats"], event_soon: ["violet", "cal", "post"], event_full: ["violet", "ppl", "post"],
-    job_interest: ["green", "bag", "post"], deal_expiring: ["orange", "clock", "post"]
+    job_interest: ["green", "bag", "post"], deal_expiring: ["orange", "clock", "post"], live_request: ["green", "trend", "live"], live_answer: ["green", "check", "live"], live_update: ["green", "trend", "live"]
   };
-  const NF_SMART = { stats_popular: "Ваша публикация набирает популярность", event_soon: "Скоро начнется встреча", event_full: "Все места на встречу заняты", job_interest: "Вашей вакансией заинтересовались", deal_expiring: "Срок вашей акции скоро истекает" };
+  const NF_SMART = { live_request: "NEAR Live: нужен свежий статус", live_answer: "NEAR Live: ответ на ваш запрос", live_update: "NEAR Live: свежий статус", stats_popular: "Ваша публикация набирает популярность", event_soon: "Скоро начнется встреча", event_full: "Все места на встречу заняты", job_interest: "Вашей вакансией заинтересовались", deal_expiring: "Срок вашей акции скоро истекает" };
   const NF_GROUP = new Set(["like", "likes", "join", "event_members"]);
   // фильтры вверху: все / комментарии / оценки / встречи
   const NF_F = { all: null, cmt: ["comment", "comments", "reply"], like: ["like", "likes"], meet: ["join", "event_members", "event_soon", "event_full"] };
@@ -350,6 +350,7 @@
   async function nfOpen(b) {
     const act = b.dataset.act, pid = b.dataset.post;
     if (act === "user" && b.dataset.user) return openUser(b.dataset.user);
+    if (act === "live") { const w = b.closest(".nf-w"), n = nfData.find((x) => x.id === (w && w.dataset.ids || "").split(",")[0]) || {}; if (n.meta && n.meta.place) return NLive.open(n.meta.place); return; }
     if (act === "stats" && pid) { if (!cache.get(pid)) { try { const [p] = await api.postBriefs([pid]); if (p) cache.set(pid, p); } catch (e) {} } return openStats(pid); }
     if (act === "mod") {
       const w = b.closest(".nf-w"), n = nfData.find((x) => x.id === w.dataset.ids.split(",")[0]) || {};

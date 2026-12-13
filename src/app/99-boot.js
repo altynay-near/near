@@ -83,7 +83,7 @@
     I18N.start();
     try {
       if (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && CFG.ENV !== "demo" && !window.supabase) await loadScript("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js");
-      user = await N.start(); api = N.api; loadHidden(); loadPrefs(); RecSig.refresh();
+      user = await N.start(); api = N.api; loadHidden(); loadPrefs(); RecSig.refresh(); NLive.refresh();
     } catch (e) { fatal(/^(load|timeout) /.test(e.message) ? "Не удалось подключиться к серверу. Проверьте интернет и попробуйте снова." : N.ruError(e)); return; }
     if (api.mode === "local") $("demoStrip").classList.remove("hidden");
     hideDemoSections();
@@ -124,7 +124,7 @@
     refreshBadge(); refreshChatBadge();
     Live.start();
     if (/src=push/.test(location.hash)) Obs.track("push_opened");
-    if (/(post|user|conv|notif)=?/.test(location.hash) && location.hash.length > 1) { openHash(location.hash); history.replaceState(null, "", location.pathname); }
+    if (/(post|user|conv|notif|live)=?/.test(location.hash) && location.hash.length > 1) { openHash(location.hash); history.replaceState(null, "", location.pathname); }
     Push.sync(true); pushInvite();
     Obs.track("app_open", { lang: I18N.lang, theme: document.documentElement.dataset.theme, source: (window.matchMedia && matchMedia("(display-mode: standalone)").matches) ? "pwa" : "web" });
   }
